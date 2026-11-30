@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
@@ -25,7 +24,6 @@ export default defineConfig({
     timeout: 60_000,
     env: {
       E2E_PORT: "18082",
-      E2E_FRONTEND_DIR: fileURLToPath(new URL("./dist", import.meta.url)),
     },
     gracefulShutdown:
       process.platform === "win32"

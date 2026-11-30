@@ -26,9 +26,18 @@ if [[ -f "$task_release" ]]; then
   [[ "$(docker image inspect --format '{{index .Config.Labels "cyou.jujube.schema-version"}}' "$task_old_image")" =~ ^[0-9]+$ ]] || {
     echo 'Legacy release needs a separately verified offline backup and migration procedure.' >&2; exit 1;
   }
+  # 复用应用的 Compose 环境解析，确保引号和插值与运行中的容器一致。
+  task_backup_override="$(mktemp "$task_root/deploy/.backup-override.XXXXXX")"
+  trap 'rm -f -- "$task_backup_override"' EXIT
+  cat > "$task_backup_override" <<'YAML'
+services:
+  app:
+    networks: !reset []
+    network_mode: none
+YAML
+  dc -f "$task_backup_override" config --quiet
   dc stop app
-  task_data="$(config_value CLONE_DATA_HOST)"
-  if ! docker run --rm --network none --read-only --env-file "$task_config" --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 --tmpfs /sqlite-native:rw,exec,nosuid,nodev,size=32m,uid=10001,gid=10001,mode=0700 --mount "type=bind,source=$task_data,target=/data" "$task_old_image" --backup-data; then
+  if ! dc -f "$task_backup_override" run --rm --no-deps -T app --backup-data </dev/null; then
     echo 'Pre-upgrade backup failed; restarting the unchanged previous application.' >&2
     dc up -d --wait --wait-timeout 150 app
     exit 1

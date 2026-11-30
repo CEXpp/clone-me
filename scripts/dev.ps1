@@ -1,4 +1,4 @@
-# 本地开发统一入口：测试、构建、运行和管理员初始化都从项目根目录调用。
+﻿# 本地开发统一入口：测试、构建、运行和管理员初始化都从项目根目录调用。
 # 脚本只修改当前进程环境，不写机器全局配置；退出后恢复原工作目录。
 param(
     [Parameter(Position = 0)]
@@ -27,7 +27,7 @@ try {
     # 前端先构建到 dist，随后 Maven 把静态文件一起打入可执行 JAR。
     if ($Action -in @('Check', 'Test', 'Build', 'Format', 'FrontendDev')) {
         Write-Host '[开发流程] 进入前端目录，检查依赖并执行所选命令。'
-        Set-Location -LiteralPath (Join-Path $taskRoot 'frontend')
+        Set-Location -LiteralPath (Join-Path $taskRoot 'atelier-ui-v1')
         if (-not (Test-Path -LiteralPath 'node_modules')) { & npm ci --no-audit --no-fund; if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency installation failed.' } }
         switch ($Action) {
             'Check' {

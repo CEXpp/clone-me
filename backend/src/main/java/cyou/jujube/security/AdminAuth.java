@@ -77,7 +77,7 @@ public class AdminAuth {
   /** 先限流再验证密码和第二因素；验证码时间步或恢复码只能成功消费一次，再签发随机会话。 */
   public synchronized String login(String username, String password, String code, String ipHash) {
     FlowLog.step("LOGIN", "开始登录：先限流，再验证密码与第二因素；不记录账号及凭证", Map.of());
-    limits.require("login", ipHash, 8, Duration.ofMinutes(15).toMillis());
+    limits.require("login", ipHash, 30, Duration.ofMinutes(5).toMillis());
     var rows = db.app().queryForList("SELECT * FROM admin_account WHERE id=1");
     if (rows.isEmpty()) throw ApiException.unavailable("ADMIN_NOT_INITIALIZED", "管理员尚未初始化");
     Map<String, Object> account = rows.getFirst();

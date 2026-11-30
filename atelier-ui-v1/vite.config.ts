@@ -1,4 +1,4 @@
-// 开发端口固定为 5175（与 frontend:5173、forest-ui-v1:5174 同级并存），API 代理到本机后端。
+// 开发端口固定为 5175，API 代理到本机后端。
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 

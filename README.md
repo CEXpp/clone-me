@@ -35,7 +35,7 @@ flowchart LR
 ```powershell
 npm.cmd --prefix atelier-ui-v1 ci
 npm.cmd --prefix atelier-ui-v1 run build
-mvn.cmd -B -ntp -f backend/pom.xml -Patelier clean verify
+mvn.cmd -B -ntp -f backend/pom.xml clean verify
 if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
 .\scripts\dev.ps1 MasterKey
 ```

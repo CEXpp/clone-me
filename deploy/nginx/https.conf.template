@@ -47,6 +47,12 @@ server {
         limit_req_status 429;
         proxy_pass http://app:8080;
     }
+    location = /api/admin/notes/import {
+        client_max_body_size 12m;
+        limit_req zone=clone_api burst=10 nodelay;
+        limit_req_status 429;
+        proxy_pass http://app:8080;
+    }
     location /api/ {
         limit_req zone=clone_api burst=10 nodelay;
         limit_req_status 429;
