@@ -1,0 +1,294 @@
+name: CD
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-push:
+    name: Build, verify and push to ACR
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      image_digest: ${{ steps.push.outputs.image_digest }}
+      image_tag: ${{ steps.push.outputs.image_tag }}
+      jar_sha256: ${{ steps.package.outputs.jar_sha256 }}
+    steps:
+      - name: Check required ACR configuration
+        env:
+          ACR_REGISTRY: ${{ vars.ACR_REGISTRY }}
+          ACR_NAMESPACE: ${{ vars.ACR_NAMESPACE }}
+          ACR_REPO: ${{ vars.ACR_REPO }}
+          ACR_PUSH_USERNAME: ${{ secrets.ACR_PUSH_USERNAME }}
+          ACR_PUSH_PASSWORD: ${{ secrets.ACR_PUSH_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ACR_REGISTRY ACR_NAMESPACE ACR_REPO ACR_PUSH_USERNAME ACR_PUSH_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing required configuration: $name" >&2
+              exit 1
+            fi
+          done
+          [[ "$ACR_REGISTRY" =~ ^[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || { echo 'Invalid ACR_REGISTRY format.' >&2; exit 1; }
+          [[ "$ACR_NAMESPACE" =~ ^[a-z0-9][a-z0-9._-]{1,63}$ ]] || { echo 'Invalid ACR_NAMESPACE format.' >&2; exit 1; }
+          [[ "$ACR_REPO" =~ ^[a-z0-9][a-z0-9._-]{1,63}$ ]] || { echo 'Invalid ACR_REPO format.' >&2; exit 1; }
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: atelier-ui-v1/package-lock.json
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Check, build and audit frontend
+        working-directory: atelier-ui-v1
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm run build
+          npm audit --omit=dev --audit-level=high
+
+      - name: Format-check, test and package backend
+        id: package
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          mvn -B -ntp -Pformat fmt:check
+          mvn -B -ntp clean verify
+          cd target
+          unzip -p clone-me-0.1.0-SNAPSHOT.jar BOOT-INF/classes/static/index.html | grep '<title>PRISM'
+          sha256sum clone-me-0.1.0-SNAPSHOT.jar > clone-me-0.1.0-SNAPSHOT.jar.sha256
+          jar_sha="$(awk '{print $1}' clone-me-0.1.0-SNAPSHOT.jar.sha256)"
+          echo "jar_sha256=${jar_sha}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate and scan runtime SBOM
+        run: |
+          set -euo pipefail
+          cd backend
+          mvn -B -ntp -Psbom cyclonedx:makeAggregateBom
+          cd ..
+          python3 scripts/check-sbom.py backend/target/bom.json --output backend/target/maven-security.json
+
+      - name: Build Docker image and run isolated HTTPS smoke test
+        timeout-minutes: 8
+        env:
+          ACR_REGISTRY: ${{ vars.ACR_REGISTRY }}
+          ACR_NAMESPACE: ${{ vars.ACR_NAMESPACE }}
+          ACR_REPO: ${{ vars.ACR_REPO }}
+        run: |
+          set -euo pipefail
+          for script in scripts/*.sh; do bash -n "$script"; done
+          bash scripts/freeze-images.sh
+          image_repo="${ACR_REGISTRY}/${ACR_NAMESPACE}/${ACR_REPO}"
+          sha_tag="${image_repo}:sha-${GITHUB_SHA:0:12}"
+          CLONE_BUILD_REVISION="$GITHUB_SHA" bash scripts/build-image.sh "$sha_tag"
+          bash scripts/container-smoke.sh "$sha_tag"
+
+      - name: Push immutable image to Aliyun ACR
+        id: push
+        timeout-minutes: 5
+        env:
+          ACR_REGISTRY: ${{ vars.ACR_REGISTRY }}
+          ACR_NAMESPACE: ${{ vars.ACR_NAMESPACE }}
+          ACR_REPO: ${{ vars.ACR_REPO }}
+          ACR_PUSH_USERNAME: ${{ secrets.ACR_PUSH_USERNAME }}
+          ACR_PUSH_PASSWORD: ${{ secrets.ACR_PUSH_PASSWORD }}
+          JAR_SHA256: ${{ steps.package.outputs.jar_sha256 }}
+        run: |
+          set -euo pipefail
+          image_repo="${ACR_REGISTRY}/${ACR_NAMESPACE}/${ACR_REPO}"
+          sha_tag="${image_repo}:sha-${GITHUB_SHA:0:12}"
+          run_tag="${image_repo}:main-${GITHUB_RUN_NUMBER}"
+          docker tag "$sha_tag" "$run_tag"
+          trap 'docker logout "$ACR_REGISTRY" >/dev/null 2>&1 || true' EXIT
+          printf '%s\n' "$ACR_PUSH_PASSWORD" | docker login "$ACR_REGISTRY" -u "$ACR_PUSH_USERNAME" --password-stdin
+          docker push "$sha_tag"
+          docker push "$run_tag"
+          image_digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$sha_tag" | grep -F "${image_repo}@sha256:" | head -n 1)"
+          [[ "$image_digest" =~ ^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$ ]] || {
+            echo "Failed to resolve immutable ACR digest for ${sha_tag}" >&2
+            exit 1
+          }
+          echo "image_digest=${image_digest}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=${sha_tag}" >> "$GITHUB_OUTPUT"
+          cat > backend/target/release-metadata.txt <<EOF
+          COMMIT_SHA=${GITHUB_SHA}
+          JAR_SHA256=${JAR_SHA256}
+          IMAGE_TAG=${sha_tag}
+          IMAGE_DIGEST=${image_digest}
+          EOF
+          {
+            echo "### Build & Push Summary"
+            echo ""
+            echo "| Item | Value |"
+            echo "| --- | --- |"
+            echo "| Commit | \`${GITHUB_SHA}\` |"
+            echo "| JAR SHA-256 | \`${JAR_SHA256}\` |"
+            echo "| Image Tag | \`${sha_tag}\` |"
+            echo "| Immutable Digest | \`${image_digest}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release audit artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-audit-${{ github.sha }}
+          retention-days: 30
+          include-hidden-files: true
+          path: |
+            backend/target/clone-me-0.1.0-SNAPSHOT.jar.sha256
+            backend/target/bom.json
+            backend/target/*security.json
+            backend/target/release-metadata.txt
+            deploy/.images.env
+
+  deploy-staging:
+    name: Deploy Staging (Auto)
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    steps:
+      - name: Deploy immutable image to Staging via SSH
+        env:
+          IMAGE_DIGEST: ${{ needs.build-and-push.outputs.image_digest }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST_KEY: ${{ secrets.SSH_HOST_KEY }}
+          ACR_PULL_USERNAME: ${{ secrets.ACR_PULL_USERNAME }}
+          ACR_PULL_PASSWORD: ${{ secrets.ACR_PULL_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in IMAGE_DIGEST SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_HOST_KEY ACR_PULL_USERNAME ACR_PULL_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing required staging configuration: $name" >&2
+              exit 1
+            fi
+          done
+          ssh_port="${SSH_PORT:-22}"
+          [[ "$ssh_port" =~ ^[0-9]+$ ]] || { echo 'Invalid SSH_PORT.' >&2; exit 1; }
+          [[ "$IMAGE_DIGEST" =~ ^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$ ]] || { echo 'Invalid IMAGE_DIGEST.' >&2; exit 1; }
+          ssh_tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$ssh_tmp"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_tmp/id_deploy"
+          chmod 600 "$ssh_tmp/id_deploy"
+          printf '%s\n' "$SSH_HOST_KEY" > "$ssh_tmp/known_hosts"
+          chmod 600 "$ssh_tmp/known_hosts"
+          printf '%s\n%s\n%s\n' "$IMAGE_DIGEST" "$ACR_PULL_USERNAME" "$ACR_PULL_PASSWORD" | \
+            ssh -i "$ssh_tmp/id_deploy" \
+                -p "$ssh_port" \
+                -o BatchMode=yes \
+                -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=yes \
+                -o UserKnownHostsFile="$ssh_tmp/known_hosts" \
+                -o ConnectTimeout=30 \
+                -o ServerAliveInterval=15 \
+                -o ServerAliveCountMax=3 \
+                "${SSH_USER}@${SSH_HOST}"
+          {
+            echo "### Staging Deployed"
+            echo ""
+            echo "- **Immutable Image**: \`${IMAGE_DIGEST}\`"
+            echo "- **Commit**: \`${GITHUB_SHA}\`"
+            echo "- Please verify the Staging instance before approving the \`production\` deployment."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-production:
+    name: Deploy Production (Approval Required)
+    needs: [build-and-push, deploy-staging]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://jujube.cyou/
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy exact verified image to Production via SSH
+        env:
+          IMAGE_DIGEST: ${{ needs.build-and-push.outputs.image_digest }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST_KEY: ${{ secrets.SSH_HOST_KEY }}
+          ACR_PULL_USERNAME: ${{ secrets.ACR_PULL_USERNAME }}
+          ACR_PULL_PASSWORD: ${{ secrets.ACR_PULL_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in IMAGE_DIGEST SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_HOST_KEY ACR_PULL_USERNAME ACR_PULL_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing required production configuration: $name" >&2
+              exit 1
+            fi
+          done
+          ssh_port="${SSH_PORT:-22}"
+          [[ "$ssh_port" =~ ^[0-9]+$ ]] || { echo 'Invalid SSH_PORT.' >&2; exit 1; }
+          [[ "$IMAGE_DIGEST" =~ ^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$ ]] || { echo 'Invalid IMAGE_DIGEST.' >&2; exit 1; }
+          ssh_tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$ssh_tmp"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_tmp/id_deploy"
+          chmod 600 "$ssh_tmp/id_deploy"
+          printf '%s\n' "$SSH_HOST_KEY" > "$ssh_tmp/known_hosts"
+          chmod 600 "$ssh_tmp/known_hosts"
+          printf '%s\n%s\n%s\n' "$IMAGE_DIGEST" "$ACR_PULL_USERNAME" "$ACR_PULL_PASSWORD" | \
+            ssh -i "$ssh_tmp/id_deploy" \
+                -p "$ssh_port" \
+                -o BatchMode=yes \
+                -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=yes \
+                -o UserKnownHostsFile="$ssh_tmp/known_hosts" \
+                -o ConnectTimeout=30 \
+                -o ServerAliveInterval=15 \
+                -o ServerAliveCountMax=3 \
+                "${SSH_USER}@${SSH_HOST}"
+
+      - name: Verify public production endpoint
+        env:
+          PUBLIC_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          set -euo pipefail
+          base_url="${PUBLIC_URL:-https://jujube.cyou}"
+          base_url="${base_url%/}"
+          ready_body="$(curl --fail --silent --show-error --retry 3 --retry-delay 3 --retry-connrefused --max-time 15 "${base_url}/api/health/ready")"
+          echo "$ready_body" | grep -q '"status":"UP"' || { echo "Unexpected readiness response: $ready_body" >&2; exit 1; }
+          curl --fail --silent --show-error --retry 3 --retry-delay 3 --retry-connrefused --max-time 15 "${base_url}/" | grep -q '<title>PRISM' || {
+            echo "Production homepage did not return expected PRISM title." >&2
+            exit 1
+          }
+          {
+            echo "### Production Deployed & Verified"
+            echo ""
+            echo "| Item | Value |"
+            echo "| --- | --- |"
+            echo "| Commit | \`${GITHUB_SHA}\` |"
+            echo "| JAR SHA-256 | \`${{ needs.build-and-push.outputs.jar_sha256 }}\` |"
+            echo "| Immutable Image | \`${{ needs.build-and-push.outputs.image_digest }}\` |"
+            echo "| Public Endpoint | ${base_url}/ |"
+            echo "| Readiness | \`${ready_body}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
