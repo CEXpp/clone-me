@@ -112,7 +112,7 @@ if [[ -n "$task_health_url" ]]; then
     task_curl_args+=(--cacert "$task_health_ca")
   fi
   task_ready="$(curl "${task_curl_args[@]}" "$task_health_url")"
-  echo "$task_ready" | grep -q '"status":"UP"' || {
+  [[ "$task_ready" == *'"status":"UP"'* ]] || {
     echo "Internal health endpoint check failed: $task_ready" >&2
     exit 1
   }
@@ -120,7 +120,7 @@ fi
 
 if [[ -n "$task_public_health_url" ]]; then
   task_pub_ready="$(curl --fail --silent --show-error --max-time 15 "$task_public_health_url")"
-  echo "$task_pub_ready" | grep -q '"status":"UP"' || {
+  [[ "$task_pub_ready" == *'"status":"UP"'* ]] || {
     echo "Public health endpoint check failed: $task_pub_ready" >&2
     exit 1
   }

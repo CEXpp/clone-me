@@ -119,7 +119,8 @@ jobs:
           printf '%s\n' "$ACR_PUSH_PASSWORD" | docker login "$ACR_REGISTRY" -u "$ACR_PUSH_USERNAME" --password-stdin
           docker push "$sha_tag"
           docker push "$run_tag"
-          image_digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$sha_tag" | grep -F "${image_repo}@sha256:" | head -n 1)"
+          repo_digests="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$sha_tag")"
+          image_digest="$(awk -v prefix="${image_repo}@sha256:" 'index($0, prefix) == 1 { print; exit }' <<<"$repo_digests")"
           [[ "$image_digest" =~ ^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$ ]] || {
             echo "Failed to resolve immutable ACR digest for ${sha_tag}" >&2
             exit 1
@@ -276,8 +277,9 @@ jobs:
           base_url="${PUBLIC_URL:-https://jujube.cyou}"
           base_url="${base_url%/}"
           ready_body="$(curl --fail --silent --show-error --retry 3 --retry-delay 3 --retry-connrefused --max-time 15 "${base_url}/api/health/ready")"
-          echo "$ready_body" | grep -q '"status":"UP"' || { echo "Unexpected readiness response: $ready_body" >&2; exit 1; }
-          curl --fail --silent --show-error --retry 3 --retry-delay 3 --retry-connrefused --max-time 15 "${base_url}/" | grep -q '<title>PRISM' || {
+          [[ "$ready_body" == *'"status":"UP"'* ]] || { echo "Unexpected readiness response: $ready_body" >&2; exit 1; }
+          home_html="$(curl --fail --silent --show-error --retry 3 --retry-delay 3 --retry-connrefused --max-time 15 "${base_url}/")"
+          [[ "$home_html" == *'<title>PRISM'* ]] || {
             echo "Production homepage did not return expected PRISM title." >&2
             exit 1
           }
