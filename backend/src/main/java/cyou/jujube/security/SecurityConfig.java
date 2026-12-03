@@ -40,7 +40,9 @@ public class SecurityConfig {
         .csrf(
             c ->
                 c.csrfTokenRepository(csrf)
-                    .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
+                    .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                    // 公开访问计数仅写入匿名聚合指标，不改变用户状态或权限，免额外 CSRF 往返，由同源头检查、白名单和限流兜底。
+                    .ignoringRequestMatchers("/api/public/visit"))
         .authorizeHttpRequests(
             a ->
                 a.requestMatchers(

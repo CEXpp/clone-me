@@ -12,7 +12,7 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 
 /** 每个库分别记录迁移版本和校验和；拒绝被修改的已执行脚本和未来版本，不做自动降级。 */
 public final class SchemaMigrations {
-  public static final int VERSION = 4;
+  public static final int VERSION = 5;
 
   private SchemaMigrations() {}
 

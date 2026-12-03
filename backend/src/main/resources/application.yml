@@ -101,3 +101,5 @@ clone:
   turnstile-site-key: ${TURNSTILE_SITE_KEY:}
   turnstile-hostname: ${TURNSTILE_HOSTNAME:jujube.cyou}
   cookie-domain: ${CLONE_COOKIE_DOMAIN:}
+  # 可选外部离线 IP 地域库路径；未配置时自动检测 ${CLONE_DATA_DIR}/ip2region_v4.xdb，再回退 JAR 内置版。
+  ip2region-path: ${CLONE_IP2REGION_PATH:}

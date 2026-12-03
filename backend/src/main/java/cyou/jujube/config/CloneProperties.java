@@ -39,7 +39,8 @@ public record CloneProperties(
     String turnstileKey,
     String turnstileSiteKey,
     String turnstileHostname,
-    String cookieDomain) {
+    String cookieDomain,
+    String ip2regionPath) {
   public Path root() {
     // 先按字符串绑定配置，再自行转换文件路径，避免可执行 JAR 内的类路径资源转换干扰本地目录解析。
     return Path.of(dataDir).toAbsolutePath().normalize();

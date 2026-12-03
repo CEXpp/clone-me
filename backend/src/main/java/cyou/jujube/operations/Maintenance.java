@@ -114,7 +114,11 @@ public class Maintenance {
   public void clean() {
     // 接口访问时已经检查 expires_at；定时删除负责释放空间，不是等清理后才禁止访问。
     long now = clock.millis();
+    String today =
+        java.time.LocalDate.now(clock.withZone(java.time.ZoneId.of("Asia/Shanghai"))).toString();
     db.sessions().update("DELETE FROM visitor_sessions WHERE expires_at<=?", now);
+    db.sessions().update("DELETE FROM visit_daily_dedup WHERE day<?", today);
+    db.sessions().update("DELETE FROM visit_daily_salts WHERE day<?", today);
     db.app().update("DELETE FROM admin_sessions WHERE expires_at<=?", now);
     db.app()
         .update("DELETE FROM rate_limits WHERE expires_at<?", now - Duration.ofDays(1).toMillis());

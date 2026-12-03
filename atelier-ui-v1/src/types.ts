@@ -154,3 +154,70 @@ export interface ProfileEdit {
   quickQuestions: string[];
   revision: number;
 }
+
+export type VisitRange = "today" | "7d" | "30d" | "all";
+
+export interface VisitCount {
+  uv: number;
+  pv: number;
+}
+
+export interface VisitTrendPoint {
+  day: string;
+  uv: number;
+  pv: number;
+}
+
+export interface VisitCityRow {
+  country: string;
+  province: string;
+  city: string;
+  label: string;
+  uv: number;
+  pv: number;
+}
+
+export interface VisitProvinceRow {
+  country: string;
+  province: string;
+  label: string;
+  uv: number;
+  pv: number;
+}
+
+export interface VisitPageRow {
+  page: string;
+  uv: number;
+  pv: number;
+}
+
+export interface VisitReferrerRow {
+  host: string;
+  uv: number;
+  pv: number;
+}
+
+export interface VisitAnalytics {
+  summary: {
+    today: VisitCount;
+    last7d: VisitCount;
+    last30d: VisitCount;
+    total: VisitCount & { firstDay: string };
+  };
+  trend: VisitTrendPoint[];
+  cities: VisitCityRow[];
+  provinces: VisitProvinceRow[];
+  pages: VisitPageRow[];
+  devices: {
+    desktop: number;
+    mobile: number;
+    tablet: number;
+  };
+  referrers: VisitReferrerRow[];
+  meta: {
+    range: VisitRange;
+    today: string;
+    ipDbLoaded: boolean;
+    ipDbSource: string;
+  };
+}

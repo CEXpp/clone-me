@@ -3,6 +3,7 @@ package cyou.jujube.web;
 import cyou.jujube.ai.EmbeddingProvider;
 import cyou.jujube.ai.GenerationProvider;
 import cyou.jujube.ai.SystemOneDecisions;
+import cyou.jujube.analytics.VisitAnalyticsService;
 import cyou.jujube.common.ApiException;
 import cyou.jujube.ingestion.SourceService;
 import cyou.jujube.quota.BudgetService;
@@ -27,6 +28,7 @@ public class AdminController {
   private final cyou.jujube.knowledge.ProfileService profile;
   private final cyou.jujube.operations.AdminQueries queries;
   private final cyou.jujube.operations.RuntimeStatus runtime;
+  private final VisitAnalyticsService analytics;
 
   public AdminController(
       SourceService sources,
@@ -38,7 +40,8 @@ public class AdminController {
       cyou.jujube.ai.RerankProvider reranker,
       cyou.jujube.knowledge.ProfileService profile,
       cyou.jujube.operations.AdminQueries queries,
-      cyou.jujube.operations.RuntimeStatus runtime) {
+      cyou.jujube.operations.RuntimeStatus runtime,
+      VisitAnalyticsService analytics) {
     this.sources = sources;
     this.db = db;
     this.budget = budget;
@@ -49,6 +52,7 @@ public class AdminController {
     this.profile = profile;
     this.queries = queries;
     this.runtime = runtime;
+    this.analytics = analytics;
   }
 
   @GetMapping("/jobs")
@@ -100,6 +104,11 @@ public class AdminController {
   @GetMapping("/usage")
   Object usage() {
     return budget.overview();
+  }
+
+  @GetMapping("/analytics")
+  Object analytics(@RequestParam(defaultValue = "7d") String range) {
+    return analytics.overview(range);
   }
 
   @GetMapping("/calls")

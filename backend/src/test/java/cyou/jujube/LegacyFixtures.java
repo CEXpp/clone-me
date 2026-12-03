@@ -8,6 +8,10 @@ final class LegacyFixtures {
   static void app(Database db) {
     for (String table :
         List.of(
+            "visit_daily_stats",
+            "visit_daily_regions",
+            "visit_daily_pages",
+            "visit_daily_referrers",
             "notes_fts",
             "note_chunks",
             "note_chunk_parents",
@@ -18,6 +22,7 @@ final class LegacyFixtures {
             "notebooks")) db.app().execute("DROP TABLE IF EXISTS " + table);
     for (String index :
         List.of(
+            "idx_visit_regions_day",
             "idx_jobs_active_subject",
             "idx_jobs_queue",
             "idx_jobs_subject",
@@ -34,6 +39,9 @@ final class LegacyFixtures {
   }
 
   static void sessions(Database db) {
+    db.sessions().execute("DROP TABLE IF EXISTS visit_daily_dedup");
+    db.sessions().execute("DROP TABLE IF EXISTS visit_daily_salts");
+    db.sessions().execute("DROP INDEX IF EXISTS idx_visit_dedup_day");
     db.sessions().execute("DROP TABLE chat_requests");
     db.sessions().execute("DROP INDEX idx_visitor_expiry");
     db.sessions().execute("DROP INDEX idx_messages_sequence");

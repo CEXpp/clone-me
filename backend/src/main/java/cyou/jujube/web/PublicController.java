@@ -1,5 +1,6 @@
 package cyou.jujube.web;
 
+import cyou.jujube.analytics.VisitAnalyticsService;
 import cyou.jujube.common.Json;
 import cyou.jujube.config.CloneProperties;
 import cyou.jujube.conversation.ChatService;
@@ -30,6 +31,7 @@ public class PublicController {
   private final HumanVerification human;
   private final cyou.jujube.config.OperationsProperties options;
   private final cyou.jujube.operations.RuntimeStatus runtime;
+  private final VisitAnalyticsService analytics;
 
   public PublicController(
       VisitorSessions sessions,
@@ -39,7 +41,8 @@ public class PublicController {
       RateLimits limits,
       HumanVerification human,
       cyou.jujube.config.OperationsProperties options,
-      cyou.jujube.operations.RuntimeStatus runtime) {
+      cyou.jujube.operations.RuntimeStatus runtime,
+      VisitAnalyticsService analytics) {
     this.sessions = sessions;
     this.chat = chat;
     this.props = props;
@@ -48,6 +51,7 @@ public class PublicController {
     this.human = human;
     this.options = options;
     this.runtime = runtime;
+    this.analytics = analytics;
   }
 
   @GetMapping("/api/health")
@@ -82,6 +86,18 @@ public class PublicController {
   @GetMapping("/api/public/challenge")
   Map<String, Object> challenge() {
     return human.publicConfig();
+  }
+
+  public record VisitReport(String page, String referrer, Boolean landing) {}
+
+  @PostMapping("/api/public/visit")
+  org.springframework.http.ResponseEntity<Void> visit(
+      @RequestBody(required = false) VisitReport body, HttpServletRequest request) {
+    if (body != null) {
+      analytics.recordVisit(
+          request, body.page(), body.referrer(), Boolean.TRUE.equals(body.landing()));
+    }
+    return org.springframework.http.ResponseEntity.noContent().build();
   }
 
   public record Begin(String challengeToken) {}
