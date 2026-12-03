@@ -5,6 +5,7 @@
 import { createRouter, createWebHashHistory } from "vue-router";
 import { ref } from "vue";
 import { api } from "./api";
+import { reportPublicVisit } from "./analytics";
 import { adminDestination, authNavigation } from "./auth";
 import { debugFlow } from "./debug";
 
@@ -37,6 +38,10 @@ export const router = createRouter({
         { path: "publishing", redirect: "/admin/profile" },
         { path: "activity", redirect: "/admin/notes" },
         { path: "usage", component: () => import("./pages/UsagePage.vue") },
+        {
+          path: "analytics",
+          component: () => import("./pages/AnalyticsPage.vue"),
+        },
         { path: "backups", component: () => import("./pages/BackupsPage.vue") },
       ],
     },
@@ -59,6 +64,7 @@ router.beforeEach(async (to) => {
 
 router.afterEach((to, _from, failure) => {
   debugFlow("ROUTER", "导航处理结束", { path: to.path, succeeded: !failure });
+  if (!failure) reportPublicVisit(to.path);
 });
 
 router.onError(() =>

@@ -15,7 +15,7 @@ const isNotebook = () =>
   ["/admin/notes", "/admin/knowledge"].includes(route.path);
 
 const isSystemRoute = () =>
-  ["/admin/usage", "/admin/backups"].includes(route.path);
+  ["/admin/analytics", "/admin/usage", "/admin/backups"].includes(route.path);
 
 watch(
   () => route.path,
@@ -54,6 +54,7 @@ watch(
           <details ref="systemMenu" class="sys-dropdown">
             <summary :class="{ active: isSystemRoute() }">系统 ▾</summary>
             <div class="sys-menu">
+              <RouterLink to="/admin/analytics">访问统计</RouterLink>
               <RouterLink to="/admin/usage">费用与模型</RouterLink>
               <RouterLink to="/admin/backups">备份与状态</RouterLink>
             </div>

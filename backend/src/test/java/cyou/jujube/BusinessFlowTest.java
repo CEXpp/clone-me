@@ -95,8 +95,14 @@ class BusinessFlowTest {
             "budget_days",
             "notification_events",
             "rate_limits",
+            "visit_daily_stats",
+            "visit_daily_regions",
+            "visit_daily_pages",
+            "visit_daily_referrers",
             "settings")) db.app().update("DELETE FROM " + table);
     db.sessions().update("DELETE FROM visitor_sessions");
+    db.sessions().update("DELETE FROM visit_daily_dedup");
+    db.sessions().update("DELETE FROM visit_daily_salts");
     generation.calls.set(0);
     generation.checks.set(0);
     generation.reject = false;
@@ -606,6 +612,65 @@ class BusinessFlowTest {
     browser.csrf();
     assertEquals(200, browser.post("/api/auth/logout", "{}").statusCode());
     assertEquals(401, browser.get("/api/admin/notes").statusCode());
+  }
+
+  @Test
+  void visitAnalyticsRequiresAdminToReadAndExcludesLoggedInAdminVisits() throws Exception {
+    Browser visitor = new Browser();
+    assertEquals(401, visitor.get("/api/admin/analytics").statusCode());
+
+    // 访客无需先取 CSRF 即可上报公开访问
+    var visitResponse =
+        visitor.http.send(
+            HttpRequest.newBuilder(URI.create(visitor.base() + "/api/public/visit"))
+                .header("Content-Type", "application/json")
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+                .POST(
+                    HttpRequest.BodyPublishers.ofString(
+                        Json.write(Map.of("page", "home", "landing", true, "referrer", ""))))
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(204, visitResponse.statusCode());
+
+    // 管理员登录后访问公开页应被自动排除，且能读取统计概览
+    Browser admin = new Browser();
+    admin.csrf();
+    assertEquals(
+        200,
+        admin
+            .post(
+                "/api/auth/login",
+                Json.write(
+                    Map.of(
+                        "username",
+                        "owner",
+                        "password",
+                        "test-password-for-local-fixtures",
+                        "code",
+                        recoveryCodes.next())))
+            .statusCode());
+    var adminVisit =
+        admin.http.send(
+            HttpRequest.newBuilder(URI.create(admin.base() + "/api/public/visit"))
+                .header("Content-Type", "application/json")
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15")
+                .POST(
+                    HttpRequest.BodyPublishers.ofString(
+                        Json.write(Map.of("page", "projects", "landing", true, "referrer", ""))))
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(204, adminVisit.statusCode());
+
+    var statsResponse = admin.get("/api/admin/analytics?range=7d");
+    assertEquals(200, statsResponse.statusCode());
+    var body = Json.read(statsResponse.body());
+    assertEquals(1, body.path("summary").path("today").path("uv").asInt());
+    assertEquals(1, body.path("summary").path("today").path("pv").asInt());
+    assertTrue(body.path("meta").path("ipDbLoaded").asBoolean());
   }
 
   class Browser {

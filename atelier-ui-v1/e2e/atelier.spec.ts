@@ -180,6 +180,16 @@ test("管理员登录、折叠式名片编纂与笔记目录收起及同步检�
     "虚拟线程",
   );
 
+  // 4. 验证后台「访问统计」私有看板与离线地域库状态
+  await page.getByText("系统 ▾", { exact: true }).click();
+  await page.getByRole("link", { name: "访问统计", exact: true }).click();
+  await expect(page).toHaveURL(/admin\/analytics/);
+  await expect(
+    page.getByRole("heading", { name: "访问统计", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("来访地域分布", { exact: true })).toBeVisible();
+  await expect(page.getByText(/离线 IP 库已就绪/)).toBeVisible();
+
   if (info.project.name === "mobile") {
     await page.setViewportSize({ width: 375, height: 812 });
   }
