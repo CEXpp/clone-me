@@ -46,7 +46,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: atelier-ui-v1/package-lock.json
+          cache-dependency-path: atelier-ui-v2/package-lock.json
 
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
@@ -56,7 +56,7 @@ jobs:
           cache-dependency-path: backend/pom.xml
 
       - name: Check, build and audit frontend
-        working-directory: atelier-ui-v1
+        working-directory: atelier-ui-v2
         run: |
           npm ci --no-audit --no-fund
           npm run check
@@ -71,7 +71,7 @@ jobs:
           mvn -B -ntp -Pformat fmt:check
           mvn -B -ntp clean verify
           cd target
-          unzip -p clone-me-0.1.0-SNAPSHOT.jar BOOT-INF/classes/static/index.html | grep '<title>PRISM'
+          unzip -p clone-me-0.1.0-SNAPSHOT.jar BOOT-INF/classes/static/index.html | grep '<title>暗曜刺绣植物志'
           sha256sum clone-me-0.1.0-SNAPSHOT.jar > clone-me-0.1.0-SNAPSHOT.jar.sha256
           jar_sha="$(awk '{print $1}' clone-me-0.1.0-SNAPSHOT.jar.sha256)"
           echo "jar_sha256=${jar_sha}" >> "$GITHUB_OUTPUT"
@@ -279,8 +279,8 @@ jobs:
           ready_body="$(curl --fail --silent --show-error --retry 3 --retry-delay 3 --retry-connrefused --max-time 15 "${base_url}/api/health/ready")"
           [[ "$ready_body" == *'"status":"UP"'* ]] || { echo "Unexpected readiness response: $ready_body" >&2; exit 1; }
           home_html="$(curl --fail --silent --show-error --retry 3 --retry-delay 3 --retry-connrefused --max-time 15 "${base_url}/")"
-          [[ "$home_html" == *'<title>PRISM'* ]] || {
-            echo "Production homepage did not return expected PRISM title." >&2
+          [[ "$home_html" == *'<title>暗曜刺绣植物志'* ]] || {
+            echo "Production homepage did not return expected 暗曜刺绣植物志 title." >&2
             exit 1
           }
           {
