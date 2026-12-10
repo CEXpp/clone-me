@@ -8,7 +8,7 @@ Clone Me 是一个个人笔记知识库和 RAG 问答项目。你可以在后台
 
 | 模块 | 实现 |
 | --- | --- |
-| 前端 | Vue 3、TypeScript、Vite、Tiptap。`atelier-ui-v1` 是线上使用的 PRISM 前端，包含访客页面和笔记管理后台。 |
+| 前端 | Vue 3、TypeScript、Vite、Tiptap。`atelier-ui-v2` 是线上使用的暗曜刺绣植物志前端，包含访客页面和笔记管理后台（原 `atelier-ui-v1` 保留作为回滚备份）。 |
 | 服务端 | Java 25、Spring Boot 4、Spring AI 2、Spring Security、Spring JDBC 和 SQLite。 |
 | 检索与生成 | SQLite FTS5/BM25、BGE-M3 向量召回、RRF 融合、BGE Reranker 和 DeepSeek Flash。 |
 | 测试与部署 | Maven、Vitest、Playwright、GitHub Actions、Docker Compose 和 Nginx。 |
@@ -33,8 +33,8 @@ flowchart LR
 请准备 JDK 25、Maven 3.9+ 和 Node.js 22.12+。以下命令在项目根目录的 Windows PowerShell 中执行。
 
 ```powershell
-npm.cmd --prefix atelier-ui-v1 ci
-npm.cmd --prefix atelier-ui-v1 run build
+npm.cmd --prefix atelier-ui-v2 ci
+npm.cmd --prefix atelier-ui-v2 run build
 mvn.cmd -B -ntp -f backend/pom.xml clean verify
 if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
 .\scripts\dev.ps1 MasterKey
@@ -54,8 +54,8 @@ if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
 ## 验证和评测
 
 ```powershell
-npm.cmd --prefix atelier-ui-v1 run check
-Push-Location atelier-ui-v1
+npm.cmd --prefix atelier-ui-v2 run check
+Push-Location atelier-ui-v2
 npx.cmd playwright install chromium
 npm.cmd run test:e2e
 Pop-Location

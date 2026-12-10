@@ -1,0 +1,819 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme="obsidian"],
+.couture-void {
+  --bg-void: #060606;
+  --bg-glass: rgba(11, 10, 9, 0.76);
+  --bg-panel: #0c0b0a;
+  --bg-elevated: #141210;
+  --bg-subtle: rgba(243, 238, 229, 0.04);
+  --bg-hover: rgba(243, 238, 229, 0.085);
+  --text-main: #f3eee5;
+  --text-sub: #a99f91;
+  --text-dim: #8c8274;
+  --border-hair: rgba(226, 212, 190, 0.16);
+  --border-soft: rgba(226, 212, 190, 0.1);
+  --border-glow: rgba(216, 183, 136, 0.52);
+  --accent: #d8b788;
+  --accent-strong: #ebd1a7;
+  --accent-rose: #c9888b;
+  --accent-violet: #9e93c4;
+  --accent-ink: #080706;
+  --ok: #8fb89d;
+  --ok-soft: rgba(143, 184, 157, 0.12);
+  --warn: #d8b788;
+  --warn-soft: rgba(216, 183, 136, 0.12);
+  --danger: #d97a7e;
+  --danger-soft: rgba(217, 122, 126, 0.13);
+  --scrim: rgba(4, 4, 4, 0.8);
+  color-scheme: dark;
+}
+
+/* 后台浅色模式仅用于 /admin/* 编辑器工作区，访客侧通过 .couture-void 锁定暗曜黑底 */
+[data-theme="titanium"] {
+  --bg-void: #f5f2ec;
+  --bg-glass: rgba(255, 253, 249, 0.84);
+  --bg-panel: #ffffff;
+  --bg-elevated: #faf7f2;
+  --bg-subtle: rgba(24, 20, 16, 0.04);
+  --bg-hover: rgba(24, 20, 16, 0.075);
+  --text-main: #171411;
+  --text-sub: #574f45;
+  --text-dim: #7c7368;
+  --border-hair: rgba(24, 20, 16, 0.12);
+  --border-soft: rgba(24, 20, 16, 0.07);
+  --border-glow: rgba(154, 114, 62, 0.45);
+  --accent: #9a723e;
+  --accent-strong: #7d592b;
+  --accent-rose: #a85e64;
+  --accent-violet: #6d5f99;
+  --accent-ink: #ffffff;
+  --ok: #2e6f4f;
+  --ok-soft: rgba(46, 111, 79, 0.1);
+  --warn: #9a6518;
+  --warn-soft: rgba(154, 101, 24, 0.1);
+  --danger: #a9323d;
+  --danger-soft: rgba(169, 50, 61, 0.1);
+  --scrim: rgba(18, 15, 12, 0.42);
+  color-scheme: light;
+}
+
+:root {
+  --font-serif:
+    "Baskerville", "Didot", "Bodoni MT", "Palatino Linotype", "Georgia",
+    "Times New Roman", "Songti SC", "SimSun", "Noto Serif CJK SC", serif;
+  --font-sans:
+    "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono:
+    "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas,
+    "Liberation Mono", monospace;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    background: var(--bg-void);
+    color: var(--text-main);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow-x: hidden;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  select,
+  summary {
+    transition:
+      background-color 0.2s ease,
+      border-color 0.2s ease,
+      color 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  summary:focus-visible {
+    outline: 1.5px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+}
+
+/* ─── Core Atelier Shell & Surfaces ──────────────────────────────────────── */
+.atelier-shell {
+  min-height: 100dvh;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-void);
+  color: var(--text-main);
+}
+
+.font-serif-display {
+  font-family: var(--font-serif);
+}
+
+.editorial-eyebrow {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  color: var(--accent);
+}
+
+.glass-panel {
+  background: var(--bg-glass);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border-hair);
+  border-radius: 3px;
+}
+
+.solid-panel {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-hair);
+  border-radius: 3px;
+}
+
+.mono-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  font-size: 13px;
+  line-height: 1.72;
+  color: var(--text-sub);
+}
+
+.prose-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.82;
+}
+
+/* ─── Couture Buttons & Inputs ───────────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 16px;
+  min-height: 36px;
+  border-radius: 2px;
+  border: 1px solid var(--border-hair);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-glow);
+  color: var(--accent-strong);
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 20px;
+  min-height: 36px;
+  border-radius: 2px;
+  border: 1px solid var(--accent);
+  background: linear-gradient(
+    135deg,
+    var(--accent) 0%,
+    var(--accent-strong) 100%
+  );
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 8px 28px -10px rgba(216, 183, 136, 0.55);
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  min-height: 32px;
+  border-radius: 2px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-sub);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  color: var(--text-main);
+  background: var(--bg-subtle);
+  border-color: var(--border-soft);
+}
+
+.btn-couture-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 14px;
+  min-height: 34px;
+  border-radius: 2px;
+  border: 1px solid var(--border-hair);
+  background: rgba(6, 6, 6, 0.55);
+  color: var(--text-main);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-couture-outline:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: rgba(216, 183, 136, 0.08);
+}
+
+.field {
+  width: 100%;
+  border-radius: 2px;
+  border: 1px solid var(--border-hair);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  padding: 10px 13px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.field:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--bg-panel);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.field option {
+  background: var(--bg-panel);
+  color: var(--text-main);
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-sub);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 9px;
+  border-radius: 2px;
+  border: 1px solid var(--border-hair);
+  background: var(--bg-subtle);
+  color: var(--text-sub);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.tag-ok {
+  color: var(--ok);
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
+}
+
+.tag-warn {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+}
+
+.error {
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--danger) 42%, transparent);
+  background: var(--danger-soft);
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.notice {
+  border-radius: 2px;
+  border: 1px solid var(--border-hair);
+  background: var(--bg-subtle);
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--text-sub);
+}
+
+.empty {
+  padding: 32px 18px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-dim);
+  border: 1px dashed var(--border-hair);
+  border-radius: 2px;
+}
+
+/* ─── VEIL & BLOOM Editorial Top Header ──────────────────────────────────── */
+.couture-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  width: 100%;
+  background: linear-gradient(
+    to bottom,
+    rgba(6, 6, 6, 0.94) 0%,
+    rgba(6, 6, 6, 0.78) 68%,
+    rgba(6, 6, 6, 0) 100%
+  );
+  border-bottom: 1px solid rgba(226, 212, 190, 0.1);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.couture-header-inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 12px clamp(16px, 3vw, 40px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.couture-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--text-main);
+  min-width: 0;
+}
+
+.couture-brand-text {
+  font-family: var(--font-serif);
+  font-size: clamp(18px, 1.8vw, 22px);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+
+.couture-nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.6vw, 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.couture-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.couture-nav a {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 5px 2px;
+  text-decoration: none;
+  color: var(--text-sub);
+  white-space: nowrap;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.couture-nav a .nav-cn {
+  font-family: var(--font-serif);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: none;
+  color: var(--text-main);
+  opacity: 0.86;
+}
+
+.couture-nav a .nav-en {
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  color: var(--text-dim);
+}
+
+.couture-nav a:hover .nav-cn,
+.couture-nav a.nav-active .nav-cn {
+  color: var(--accent-strong);
+  opacity: 1;
+}
+
+.couture-nav a:hover .nav-en,
+.couture-nav a.nav-active .nav-en {
+  color: var(--accent);
+}
+
+.couture-nav a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 0.24s ease;
+}
+
+.couture-nav a:hover::after,
+.couture-nav a.nav-active::after {
+  transform: scaleX(1);
+}
+
+.couture-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--ok);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--ok) 70%, transparent);
+  flex-shrink: 0;
+}
+
+.status-dot.offline {
+  background: var(--warn);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--warn) 70%, transparent);
+}
+
+/* ─── Couture Chapter Pills & Omnibox ────────────────────────────────────── */
+.omnibox {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 5px 5px 16px;
+  border-radius: 2px;
+  background: rgba(10, 9, 8, 0.82);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--border-hair);
+  box-shadow: 0 20px 50px -22px rgba(0, 0, 0, 0.85);
+}
+
+.omnibox:focus-within {
+  border-color: var(--accent);
+  box-shadow:
+    0 22px 60px -20px rgba(216, 183, 136, 0.24),
+    0 0 0 1px rgba(216, 183, 136, 0.22);
+}
+
+.omnibox input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  outline: none;
+}
+
+.omnibox input::placeholder {
+  color: var(--text-dim);
+}
+
+.dock-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 2px;
+  background: rgba(14, 13, 11, 0.72);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-hair);
+  color: var(--text-sub);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.dock-pill:hover,
+.dock-pill.active {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+  background: rgba(216, 183, 136, 0.09);
+}
+
+.dock-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--accent);
+}
+
+.prompt-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.prompt-chip {
+  padding: 7px 13px;
+  border-radius: 2px;
+  background: rgba(14, 13, 11, 0.85);
+  border: 1px solid var(--border-hair);
+  color: var(--text-main);
+  font-size: 12px;
+  line-height: 1.45;
+  cursor: pointer;
+  text-align: left;
+}
+
+.prompt-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: rgba(216, 183, 136, 0.08);
+}
+
+/* ─── Collapsible Couture Cards ──────────────────────────────────────────── */
+.fold-panel,
+.fold-card {
+  background: rgba(13, 12, 11, 0.84);
+  border: 1px solid var(--border-hair);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+[data-theme="titanium"] .fold-panel,
+[data-theme="titanium"] .fold-card {
+  background: var(--bg-panel);
+}
+
+.fold-panel > summary,
+.fold-card > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 15px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-main);
+  user-select: none;
+}
+
+.fold-panel > summary::-webkit-details-marker,
+.fold-card > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold-panel > summary:hover,
+.fold-card > summary:hover {
+  background: var(--bg-subtle);
+}
+
+.fold-chevron {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--accent);
+  transition: transform 0.2s ease;
+}
+
+details[open] > summary .fold-chevron {
+  transform: rotate(90deg);
+}
+
+.fold-body {
+  padding: 16px 18px 18px;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* ─── Chat Bubbles (Midnight Salon) ──────────────────────────────────────── */
+.chat-messages {
+  flex: 1;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  overflow-y: auto;
+}
+
+.bubble-user {
+  align-self: flex-end;
+  max-width: min(86%, 560px);
+  padding: 12px 17px;
+  border-radius: 2px;
+  background: linear-gradient(
+    135deg,
+    rgba(216, 183, 136, 0.14),
+    rgba(201, 136, 139, 0.1)
+  );
+  border: 1px solid rgba(216, 183, 136, 0.34);
+  color: var(--text-main);
+  font-size: 14px;
+}
+
+.bubble-ai {
+  align-self: flex-start;
+  max-width: min(94%, 660px);
+  padding: 16px 20px;
+  border-radius: 2px;
+  background: rgba(15, 14, 12, 0.86);
+  border: 1px solid var(--border-hair);
+  border-left: 2px solid var(--accent);
+  color: var(--text-main);
+  font-size: 14.5px;
+}
+
+/* ─── Toast & Transitions ────────────────────────────────────────────────── */
+.atelier-toast {
+  position: fixed;
+  bottom: 22px;
+  right: 22px;
+  z-index: 80;
+  max-width: 380px;
+  background: #100f0d;
+  color: var(--text-main);
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  padding: 11px 18px;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72);
+}
+
+.atelier-route-stage {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.atelier-route-enter-active {
+  transition: opacity 0.11s ease-out;
+}
+
+.atelier-route-leave-active {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 0.11s ease-in;
+}
+
+.atelier-route-enter-from,
+.atelier-route-leave-to {
+  opacity: 0;
+}
+
+.atelier-fade-enter-active,
+.atelier-fade-leave-active {
+  transition: opacity 0.18s ease;
+}
+
+.atelier-fade-enter-from,
+.atelier-fade-leave-to {
+  opacity: 0;
+}
+
+.safe-bottom {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(226, 212, 190, 0.2);
+  border-radius: 9999px;
+}
+
+/* ─── Mobile Editorial Header & Spacing ──────────────────────────────────── */
+@media (max-width: 960px) {
+  .couture-header-inner {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding: 10px 14px;
+  }
+
+  .couture-nav {
+    order: 3;
+    width: 100%;
+    padding-top: 6px;
+    border-top: 1px solid rgba(226, 212, 190, 0.08);
+    gap: 14px;
+  }
+
+  .couture-nav a .nav-en {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .couture-brand-text {
+    max-width: 150px;
+    font-size: 17px;
+  }
+
+  .btn-couture-outline .console-en {
+    display: none;
+  }
+
+  .chat-messages {
+    padding: 14px;
+  }
+
+  .atelier-toast {
+    left: 14px;
+    right: 14px;
+    bottom: 14px;
+    text-align: center;
+  }
+}
+
+/* ─── Respect User Pause Toggle & OS Reduced Motion ──────────────────────── */
+.motion-off .atelier-animated,
+.motion-off .atelier-animated *,
+.motion-off .atelier-animated::before,
+.motion-off .atelier-animated::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
