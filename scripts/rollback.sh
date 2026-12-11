@@ -16,4 +16,6 @@ if ! check_image_schema "$task_image"; then
 fi
 cp -- "$task_previous" "$task_current"
 task_release="$task_current"
-dc up -d --wait --wait-timeout 150 app nginx
+task_services=(app)
+if ! external_gateway; then task_services+=(nginx); fi
+dc up -d --wait --wait-timeout 150 "${task_services[@]}"

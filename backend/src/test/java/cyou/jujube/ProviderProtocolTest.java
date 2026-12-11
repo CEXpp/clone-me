@@ -177,7 +177,10 @@ class ProviderProtocolTest {
     assertThrows(
         ApiException.class,
         () -> new SiliconFlowEmbedding(props, budget, diagnostics).embed("fixture", "Java"));
-    assertEquals("UNCERTAIN", lastCall().get("status"));
+    var call = lastCall();
+    assertEquals("FAILED", call.get("status"));
+    assertEquals(0L, Database.number(call, "reserved"));
+    assertEquals(0L, Database.number(call, "actual"));
   }
 
   List<DecisionProvider.Evidence> evidence() {
@@ -324,6 +327,9 @@ class ProviderProtocolTest {
                 ApiException.class,
                 () -> reranker("BAAI/bge-reranker-v2-m3", "-1").rank("down", "q", List.of("doc")))
             .code());
+    assertEquals("FAILED", lastCall().get("status"));
+    assertEquals(0L, Database.number(lastCall(), "actual"));
+    assertEquals("RERANK_HTTP_503", lastCall().get("error_code"));
     try (var deadline = RequestDeadline.start(java.time.Duration.ZERO)) {
       assertEquals(
           "REQUEST_TIMEOUT",

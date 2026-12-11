@@ -108,7 +108,9 @@ public class SiliconFlowEmbedding implements EmbeddingProvider {
     } catch (Exception ex) {
       if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
       budget.uncertain(
-          reservation, ex.getClass().getSimpleName(), (System.nanoTime() - started) / 1_000_000);
+          reservation,
+          ex instanceof ApiException api ? api.code() : ex.getClass().getSimpleName(),
+          (System.nanoTime() - started) / 1_000_000);
       throw ex instanceof ApiException api
           ? api
           : ApiException.unavailable("EMBEDDING_UNAVAILABLE", "向量服务暂时不可用");

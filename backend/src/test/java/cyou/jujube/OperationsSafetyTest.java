@@ -416,6 +416,97 @@ class OperationsSafetyTest {
     assertEquals("INVALID_MODEL_RESPONSE", error.code());
   }
 
+  @Test
+  void freeCallFailureDoesNotRequireReconciliationOrTriggerBillingAlert() throws Exception {
+    var budget = new BudgetService(db, clock, props);
+    var free = budget.require("free-req", "EMBEDDING", "siliconflow", "BAAI/bge-m3", 0);
+    budget.uncertain(free, "ApiException", 114);
+    assertEquals(
+        "FAILED",
+        db.app().queryForObject("SELECT status FROM ai_calls WHERE id=?", String.class, free.id()));
+    assertEquals(
+        0L,
+        db.app().queryForObject("SELECT actual FROM ai_calls WHERE id=?", Long.class, free.id()));
+    // 即使历史库中残留 reserved=0 的 UNCERTAIN 记录，也不应计入待对账或发费用告警。
+    db.app()
+        .update(
+            "INSERT INTO ai_calls(id,request_id,stage,provider,model,day,reserved,status,created_at) VALUES(?,'legacy','EMBEDDING','siliconflow','BAAI/bge-m3','2026-10-22',0,'UNCERTAIN',?)",
+            UUID.randomUUID().toString(),
+            clock.millis() - Duration.ofHours(1).toMillis());
+    var freeInFlight = budget.require("restart-free", "EMBEDDING", "siliconflow", "BAAI/bge-m3", 0);
+    new ImportWorker(
+            db,
+            props,
+            new DocumentParser(),
+            new SourceService(db, props, clock),
+            noGeneration(),
+            null,
+            new Diagnostics(db, clock),
+            clock)
+        .recover();
+    assertEquals(
+        "FAILED",
+        db.app()
+            .queryForObject(
+                "SELECT status FROM ai_calls WHERE id=?", String.class, freeInFlight.id()));
+    assertEquals(0L, budget.overview().get("uncertainCalls"));
+
+    Files.createDirectories(root.resolve("backups"));
+    Files.writeString(root.resolve("backups/backup-1-abcdef12.zip"), "ok");
+    Files.createDirectories(root.resolve("monitoring"));
+    Files.writeString(
+        root.resolve("monitoring/tls-expiry.epoch"),
+        Long.toString(clock.instant().plus(Duration.ofDays(30)).getEpochSecond()));
+
+    var prodOptions = new OperationsProperties(true, true, 0, 200, 200, 32, 3000, 20, 256);
+    var runtime =
+        new RuntimeStatus(
+            db, props, prodOptions, new org.springframework.core.env.StandardEnvironment());
+    runtime.started();
+    assertEquals(0L, runtime.overview().get("uncertainCalls"));
+
+    var emptyBeans = new org.springframework.beans.factory.support.StaticListableBeanFactory();
+    var maintenance =
+        new Maintenance(
+            db,
+            props,
+            clock,
+            emptyBeans.getBeanProvider(org.springframework.mail.javamail.JavaMailSender.class),
+            prodOptions,
+            runtime);
+    maintenance.monitor();
+    assertEquals(
+        0L,
+        db.app()
+            .queryForObject(
+                "SELECT COUNT(*) FROM notification_events WHERE kind IN ('RECONCILIATION_REQUIRED','TLS_EXPIRING')",
+                Long.class));
+
+    // 付费调用不确定超 15 分钟以及证书剩余不足 14 天时，仍应正常生成告警。
+    db.app()
+        .update(
+            "INSERT INTO ai_calls(id,request_id,stage,provider,model,day,reserved,status,created_at) VALUES(?,'paid-req','GENERATION','deepseek','deepseek-flash','2026-10-22',50000,'UNCERTAIN',?)",
+            UUID.randomUUID().toString(),
+            clock.millis() - Duration.ofMinutes(20).toMillis());
+    Files.writeString(
+        root.resolve("monitoring/tls-expiry.epoch"),
+        Long.toString(clock.instant().plus(Duration.ofDays(10)).getEpochSecond()));
+    assertEquals(1L, budget.overview().get("uncertainCalls"));
+    assertEquals(1L, runtime.overview().get("uncertainCalls"));
+    maintenance.monitor();
+    assertEquals(
+        1L,
+        db.app()
+            .queryForObject(
+                "SELECT COUNT(*) FROM notification_events WHERE kind='RECONCILIATION_REQUIRED'",
+                Long.class));
+    assertEquals(
+        1L,
+        db.app()
+            .queryForObject(
+                "SELECT COUNT(*) FROM notification_events WHERE kind='TLS_EXPIRING'", Long.class));
+  }
+
   private GenerationProvider noGeneration() {
     return new GenerationProvider() {
       public boolean configured() {

@@ -55,7 +55,7 @@ public class Maintenance {
         > 0) alert("JOBS_STALLED", "后台任务长时间未推进", "请查看任务状态、供应商连接及暂停原因。");
     if (db.app()
             .queryForObject(
-                "SELECT COUNT(*) FROM ai_calls WHERE status='UNCERTAIN' AND created_at<?",
+                "SELECT COUNT(*) FROM ai_calls WHERE status='UNCERTAIN' AND reserved>0 AND created_at<?",
                 Long.class,
                 now - Duration.ofMinutes(15).toMillis())
         > 0) alert("RECONCILIATION_REQUIRED", "存在待核对模型费用", "请在后台筛选不确定调用，核对供应商账单后再恢复有关任务。");

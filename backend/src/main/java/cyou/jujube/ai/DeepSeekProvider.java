@@ -148,7 +148,9 @@ public class DeepSeekProvider implements GenerationProvider {
       return response.getResult().getOutput().getText();
     } catch (Exception ex) {
       budget.uncertain(
-          reservation, ex.getClass().getSimpleName(), (System.nanoTime() - started) / 1_000_000);
+          reservation,
+          ex instanceof ApiException api ? api.code() : ex.getClass().getSimpleName(),
+          (System.nanoTime() - started) / 1_000_000);
       diagnostics.event(
           requestId,
           stage,
