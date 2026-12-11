@@ -4,7 +4,13 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/lib-deploy.sh"
 task_image="${1:?Usage: deploy.sh registry/repository@sha256:digest or local sha256:image-id}"
 immutable_app_image "$task_image" || { echo 'Use an immutable application image reference.' >&2; exit 1; }
 [[ -f "$task_images" ]] || { echo 'Install the release image lock file first.' >&2; exit 1; }
-for task_name in NGINX_IMAGE CERTBOT_IMAGE; do immutable_image "$(image_value "$task_name")" || { echo 'Invalid release image lock.' >&2; exit 1; }; done
+task_services=(app)
+if external_gateway; then
+  immutable_image "$(image_value CERTBOT_IMAGE)" || { echo 'Invalid release image lock.' >&2; exit 1; }
+else
+  task_services+=(nginx)
+  for task_name in NGINX_IMAGE CERTBOT_IMAGE; do immutable_image "$(image_value "$task_name")" || { echo 'Invalid release image lock.' >&2; exit 1; }; done
+fi
 umask 077
 lock_deployment
 task_candidate="$task_root/deploy/.release.env.next"
@@ -46,7 +52,7 @@ YAML
 fi
 mv -- "$task_candidate" "$task_old_release"
 task_release="$task_old_release"
-if ! dc up -d --wait --wait-timeout 150 app nginx; then
+if ! dc up -d --wait --wait-timeout 150 "${task_services[@]}"; then
   echo 'Deployment failed. Checking whether the previous image can use this database.' >&2
   dc stop app
   if [[ -f "$task_previous" ]]; then
@@ -56,7 +62,7 @@ if ! dc up -d --wait --wait-timeout 150 app nginx; then
     if check_image_schema "$task_old_image"; then
       cp -- "$task_previous" "$task_failed_release"
       task_release="$task_failed_release"
-      dc up -d --wait --wait-timeout 150 app nginx
+      dc up -d --wait --wait-timeout 150 "${task_services[@]}"
     else
       echo 'Schema is incompatible. Keep the application stopped and restore the pre-upgrade backup to a new directory.' >&2
     fi

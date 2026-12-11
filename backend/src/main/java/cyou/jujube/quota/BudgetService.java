@@ -182,8 +182,18 @@ public class BudgetService {
         });
   }
 
-  /** 超时或异常时不能断言供应商未收费，标为待对账并继续占用预留额度。 */
+  /** 超时或异常时不能断言供应商未收费，标为待对账并继续占用预留额度；零预留的免费调用直接记为失败。 */
   public void uncertain(Reservation reservation, String code, long duration) {
+    if (reservation.maximum() == 0) {
+      FlowLog.step("BUDGET", "免费调用失败，零费用结束且不进入待对账", Map.of("durationMs", duration));
+      db.app()
+          .update(
+              "UPDATE ai_calls SET status='FAILED',actual=0,error_code=?,duration_ms=? WHERE id=? AND status='RESERVED'",
+              code,
+              duration,
+              reservation.id());
+      return;
+    }
     FlowLog.step("BUDGET", "调用结果不确定，保留预留额度并等待人工对账", Map.of("durationMs", duration));
     // 不减少 budget_days.reserved：超时只是本地没收到确定结果，不能证明供应商没执行。
     db.app()
@@ -240,7 +250,7 @@ public class BudgetService {
         "uncertainCalls",
         db.app()
             .queryForObject(
-                "SELECT COUNT(*) FROM ai_calls WHERE status IN ('UNCERTAIN','RESERVED')",
+                "SELECT COUNT(*) FROM ai_calls WHERE reserved>0 AND status IN ('UNCERTAIN','RESERVED')",
                 Long.class));
   }
 }

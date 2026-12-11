@@ -235,6 +235,7 @@ onMounted(() => run(load));
           <option value="UNCERTAIN">待对账</option>
           <option value="RESERVED">执行中</option>
           <option value="SETTLED">已结算</option>
+          <option value="FAILED">已失败</option>
         </select>
       </div>
 
@@ -250,14 +251,19 @@ onMounted(() => run(load));
           </span>
           <span
             class="tag"
-            :class="call.status === 'UNCERTAIN' ? 'tag-warn' : 'tag-ok'"
+            :class="
+              call.status === 'UNCERTAIN' || call.status === 'FAILED'
+                ? 'tag-warn'
+                : 'tag-ok'
+            "
             >{{ call.status }}</span
           >
         </div>
         <p class="muted font-mono text-xs">
           {{ date(call.created_at) }} · {{ call.duration_ms ?? "—" }} ms · 预留
           {{ money(call.reserved) }} · 实际
-          {{ call.actual === null ? "待核对" : money(call.actual) }}
+          {{ call.actual === null ? "待核对" : money(call.actual)
+          }}{{ call.error_code ? " · " + call.error_code : "" }}
         </p>
         <button
           v-if="call.status === 'UNCERTAIN'"

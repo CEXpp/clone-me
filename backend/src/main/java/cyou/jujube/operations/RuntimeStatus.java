@@ -151,7 +151,7 @@ public class RuntimeStatus implements ApplicationRunner {
         "uncertainCalls",
         db.app()
             .queryForObject(
-                "SELECT COUNT(*) FROM ai_calls WHERE status IN ('RESERVED','UNCERTAIN')",
+                "SELECT COUNT(*) FROM ai_calls WHERE reserved>0 AND status IN ('RESERVED','UNCERTAIN')",
                 Long.class),
         "failedNotifications",
         db.app()

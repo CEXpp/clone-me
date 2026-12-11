@@ -63,7 +63,7 @@ public class ImportWorker {
     db.transaction(
         sql -> {
           sql.update(
-              "UPDATE ai_calls SET status='UNCERTAIN',error_code='PROCESS_RESTARTED' WHERE status='RESERVED'");
+              "UPDATE ai_calls SET status=CASE WHEN reserved>0 THEN 'UNCERTAIN' ELSE 'FAILED' END,actual=CASE WHEN reserved>0 THEN actual ELSE 0 END,error_code='PROCESS_RESTARTED' WHERE status='RESERVED'");
           sql.update(
               "UPDATE jobs SET status=CASE WHEN type='EXTRACT' THEN 'PAUSED' ELSE 'QUEUED' END,error_code='PROCESS_RESTARTED',updated_at=? WHERE status='RUNNING'",
               clock.millis());

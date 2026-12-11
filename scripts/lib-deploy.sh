@@ -9,13 +9,12 @@ for task_command in docker python3; do command -v "$task_command" >/dev/null || 
 docker compose version >/dev/null
 [[ -f "$task_config" ]] || { echo "Create deploy/.env first." >&2; exit 1; }
 
+external_gateway() { grep -qx 'CLONE_EXTERNAL_GATEWAY=true' "$task_config"; }
+
 dc() {
   local task_args=(--env-file "$task_config" -f "$task_root/deploy/compose.yml")
   if [[ -f "$task_release" ]]; then task_args+=(--env-file "$task_release"); fi
   if [[ -f "$task_images" ]]; then task_args+=(--env-file "$task_images"); fi
-  if grep -qx 'CLONE_PRIVATE_INGRESS=true' "$task_config"; then
-    task_args+=(-f "$task_root/deploy/compose.private.yml")
-  fi
   docker compose "${task_args[@]}" "$@"
 }
 

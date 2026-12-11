@@ -13,8 +13,8 @@ task_conf="${CLONE_DEPLOY_CONF:-/etc/clone-me-deploy.conf}"
 # 按纯文本逐行解析白名单配置，绝不 source 或 eval。
 task_allowed_prefix=""
 task_runtime_dir="/srv/clone-me/runtime"
-task_health_url="https://localhost:18443/api/health/ready"
-task_health_ca="/srv/clone-me/certificates/ca.crt"
+task_health_url=""
+task_health_ca=""
 task_public_health_url=""
 
 while IFS= read -r task_line || [[ -n "$task_line" ]]; do
