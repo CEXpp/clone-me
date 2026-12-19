@@ -157,6 +157,8 @@ def failure_reason(case, result, mode):
             return "EVIDENCE_FILTER_LOSS"
         if mode == "answer" and result.get("answer", {}).get("status") != "ANSWERED":
             return "ANSWER_WITHHELD"
+        if mode == "answer" and metrics["cited.coverage"] < 1:
+            return "CITATION_MISS"
     elif mode == "answer" and result.get("answer", {}).get("status") == "ANSWERED":
         return "UNEXPECTED_ANSWER"
     return ""  # 无自动失败不等于语义正确；需要人工评分。
@@ -177,9 +179,27 @@ def aggregate(entries):
     return result
 
 
+def cited_evidence(result):
+    # 片段 UUID 在重建后改变。以笔记修订、实际证据和逐段引用位置识别材料。
+    hits = result.get("stages", {}).get("cited", [])
+    by_id = {hit.get("id"): hit for hit in hits}
+    sources = result.get("answer", {}).get("sources") or []
+    if not sources:
+        sources = [{"id": hit.get("id")} for hit in hits]
+    rows = []
+    for source in sources:
+        hit = by_id.get(source.get("id"))
+        require(hit is not None, "Citation missing from retrieval trace")
+        rows.append({**{key: hit.get(key) for key in ("noteId", "revision", "headingPath", "content")},
+                     "title": source.get("title"), "anchors": source.get("anchors") or []})
+    return rows
+
+
 def review_template(case, result):
+    citations = cited_evidence(result)
     answer = result.get("answer", {}).get("answer", "")
     return {"id": case["id"], "variant": result["variant"], "caseHash": digest(case),
+            "citations": citations, "citationHash": digest(citations),
             "answerHash": hashlib.sha256(answer.encode()).hexdigest(),
             "question": case["question"], "expectedFacts": case["expectedFacts"], "answer": answer,
             "correct": None, "faithful": None, "citationsSupported": None, "notes": ""}
@@ -201,7 +221,8 @@ def attach_reviews(entries, cases, path):
         entry = by_key[key]
         expected = review_template(by_id[key[0]], entry)
         require(not entry.get("error") and entry.get("answer", {}).get("status") == "ANSWERED", "Only completed answers can receive semantic grades")
-        require(all(review.get(k) == expected[k] for k in ("caseHash", "answerHash")), "Stale review: case or answer changed")
+        require(all(review.get(k) == expected[k] for k in ("caseHash", "answerHash", "citationHash")),
+                "Stale review: case, answer or citations changed")
         for field in ("correct", "faithful", "citationsSupported"):
             value = review.get(field)
             require(value is None or type(value) is bool, "Review grades must be true, false, or null")
@@ -237,6 +258,8 @@ def make_report(meta, cases, results, reviews=None):
                   and (value in e[dimension] if dimension == "tags" else e[dimension] == value)])
                   for variant in meta["variants"]} for value in values}
     issues = [f"{e['variant']}/{e['id']}: {e['failure']}" for e in entries if e.get("error")
+              or e["failure"] == "CITATION_MISS"
+              or (meta.get("demo") and e["failure"])
               or e["metrics"].get("forbiddenSourceHit") or e["metrics"].get("forbiddenPhraseHit")]
     if meta.get("runnerExitCode", 0) != 0:
         issues.append(f"Runner exit code: {meta['runnerExitCode']}; inspect runner.log")

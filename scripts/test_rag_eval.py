@@ -138,6 +138,39 @@ class EvaluationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Stale review"):
                 make_report(meta([test]), [test], [row], path)
 
+    def test_reviews_follow_evidence_and_claims_not_transient_ids(self):
+        test, row = case(), result()
+        source = {"id": "random-chunk", "anchors": [{"claim": "成本", "start": 1, "end": 3}]}
+        row["answer"]["sources"] = [source]
+        grade = dict(review_template(test, row), citationsSupported=True)
+        cited = row["stages"]["cited"][0]
+        self.assertEqual("增加写入成本", grade["citations"][0]["content"])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "reviews.json"
+            path.write_text(json.dumps([grade]), encoding="utf-8")
+            cited["id"] = source["id"] = "rebuilt"
+            cited["score"] = .3
+            make_report(meta([test]), [test], [row], path)
+            for obj, key, value in ((cited, "revision", 3), (cited, "noteId", "n2"),
+                                    (cited, "content", "不同文字"), (source, "anchors", [])):
+                old, obj[key] = obj[key], value
+                with self.assertRaisesRegex(ValueError, "Stale review"):
+                    make_report(meta([test]), [test], [row], path)
+                obj[key] = old
+            del grade["citationHash"]
+            path.write_text(json.dumps([grade]), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Stale review"):
+                make_report(meta([test]), [test], [row], path)
+
+    def test_wrong_citation_and_demo_regressions_fail_the_gate(self):
+        test, row = case(), result()
+        row["stages"]["cited"] = [hit("n2")]
+        report = make_report(meta([test]), [test], [row])
+        self.assertIn("full/q1: CITATION_MISS", report["integrity"]["issues"])
+        row["stages"]["context"] = []
+        report = make_report(dict(meta([test]), mode="retrieval", demo=True), [test], [row])
+        self.assertIn("full/q1: EVIDENCE_FILTER_LOSS", report["integrity"]["issues"])
+
     def test_pretty_json_review_keeps_partial_grades_and_false_values(self):
         test, row = case(), result()
         grade = dict(review_template(test, row), correct=False)
