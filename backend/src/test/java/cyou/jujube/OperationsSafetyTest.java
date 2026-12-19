@@ -2,14 +2,13 @@ package cyou.jujube;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cyou.jujube.ai.GenerationProvider;
 import cyou.jujube.common.*;
 import cyou.jujube.config.*;
 import cyou.jujube.conversation.*;
 import cyou.jujube.ingestion.*;
 import cyou.jujube.operations.*;
 import cyou.jujube.quota.BudgetService;
-import cyou.jujube.retrieval.HybridRetriever;
+import cyou.jujube.retrieval.Passage;
 import cyou.jujube.storage.*;
 import java.math.BigDecimal;
 import java.nio.file.*;
@@ -78,17 +77,10 @@ class OperationsSafetyTest {
     db.app().update("UPDATE jobs SET status='RUNNING' WHERE id=?", job);
     var budget = new BudgetService(db, clock, props);
     var reservation = budget.require(job, "EXTRACTION", "fixture", "fixture", 100_000);
-    var worker =
-        new ImportWorker(
-            db,
-            props,
-            new DocumentParser(),
-            sources,
-            noGeneration(),
-            null,
-            new Diagnostics(db, clock),
-            clock);
+    var worker = new cyou.jujube.operations.StartupRecovery(db, clock);
+    assertFalse(worker.completed());
     worker.recover();
+    assertTrue(worker.completed());
     worker.recover();
     assertEquals(
         "UNCERTAIN",
@@ -118,17 +110,10 @@ class OperationsSafetyTest {
     var visitor = visitors.create();
     visitors.lock(visitor.id(), "fixture-request");
     visitors.register(visitor.id(), "fixture-key", "fixture question", "fixture-request");
-    var worker =
-        new ImportWorker(
-            db,
-            props,
-            new DocumentParser(),
-            sources,
-            noGeneration(),
-            null,
-            new Diagnostics(db, clock),
-            clock);
+    var worker = new cyou.jujube.operations.StartupRecovery(db, clock);
+    assertFalse(worker.completed());
     worker.recover();
+    assertTrue(worker.completed());
     assertEquals(
         "QUEUED", db.app().queryForObject("SELECT status FROM jobs WHERE id=?", String.class, job));
     assertEquals(
@@ -197,10 +182,10 @@ class OperationsSafetyTest {
 
   @Test
   void longEvidenceKeepsWholeRecordsAndTrimsHistoryFirst() {
-    var passages = new ArrayList<HybridRetriever.Passage>();
+    var passages = new ArrayList<Passage>();
     for (int i = 0; i < 8; i++)
       passages.add(
-          new HybridRetriever.Passage(
+          new Passage(
               "id" + i, "source", "fixture", "line", "EXPERIENCE", "USED", "文".repeat(1800), 1));
     var evidence = ContextBuilder.evidence(passages);
     assertFalse(evidence.isEmpty());
@@ -434,16 +419,7 @@ class OperationsSafetyTest {
             UUID.randomUUID().toString(),
             clock.millis() - Duration.ofHours(1).toMillis());
     var freeInFlight = budget.require("restart-free", "EMBEDDING", "siliconflow", "BAAI/bge-m3", 0);
-    new ImportWorker(
-            db,
-            props,
-            new DocumentParser(),
-            new SourceService(db, props, clock),
-            noGeneration(),
-            null,
-            new Diagnostics(db, clock),
-            clock)
-        .recover();
+    new cyou.jujube.operations.StartupRecovery(db, clock).recover();
     assertEquals(
         "FAILED",
         db.app()
@@ -505,17 +481,5 @@ class OperationsSafetyTest {
         db.app()
             .queryForObject(
                 "SELECT COUNT(*) FROM notification_events WHERE kind='TLS_EXPIRING'", Long.class));
-  }
-
-  private GenerationProvider noGeneration() {
-    return new GenerationProvider() {
-      public boolean configured() {
-        return false;
-      }
-
-      public String generate(String id, String stage, String system, String input) {
-        throw new AssertionError("Unexpected model call");
-      }
-    };
   }
 }

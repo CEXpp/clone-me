@@ -10,24 +10,11 @@ import java.util.*;
 import org.springframework.stereotype.Service;
 
 /**
- * 把中文关键词结果和独立向量召回按排名融合。 两条召回路径各取前 24 项，使用倒数排名融合选出最多 8 项；不直接相加不可比的原始分数。
- * 向量故障或指纹不符时保留关键词路径，并记录原因；所有路径均排除表达样例和已撤回记录。
+ * 仅兼容旧发布快照的读取。共享笔记检索见 NoteIndex。把中文关键词结果和独立向量召回按排名融合。 两条召回路径各取前 24 项，使用倒数排名融合选出最多 8
+ * 项；不直接相加不可比的原始分数。 向量故障或指纹不符时保留关键词路径，并记录原因；所有路径均排除表达样例和已撤回记录。
  */
 @Service
 public class HybridRetriever {
-  public record Passage(
-      String id,
-      String sourceId,
-      String sourceName,
-      String label,
-      String kind,
-      String mastery,
-      String content,
-      double score) {}
-
-  public record Retrieved(
-      String version, List<Passage> passages, boolean semanticUsed, String fallbackReason) {}
-
   private final Database db;
   private final EmbeddingProvider embedding;
   private final Diagnostics diagnostics;
