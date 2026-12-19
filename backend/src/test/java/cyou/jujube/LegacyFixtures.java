@@ -12,6 +12,8 @@ final class LegacyFixtures {
             "visit_daily_regions",
             "visit_daily_pages",
             "visit_daily_referrers",
+            "admin_notes_fts",
+            "admin_note_keys",
             "notes_fts",
             "note_chunks",
             "note_chunk_parents",

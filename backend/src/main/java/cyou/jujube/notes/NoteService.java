@@ -53,10 +53,34 @@ public class NoteService {
         "sections",
         db.app().queryForList("SELECT * FROM note_sections ORDER BY position,name"),
         "notes",
-        db.app()
-            .queryForList(
-                "SELECT id,section_id,title,revision,knowledge,favorite,deleted,indexed_revision,index_fingerprint,index_error,updated_at,substr(plain_text,1,100) AS excerpt FROM notes WHERE instr(lower(title||char(10)||plain_text),lower(?))>0 ORDER BY updated_at DESC",
-                query));
+        matchingNotes(query));
+  }
+
+  private List<Map<String, Object>> matchingNotes(String query) {
+    String select =
+        "SELECT id,section_id,title,revision,knowledge,favorite,deleted,indexed_revision,index_fingerprint,index_error,updated_at,substr(plain_text,1,100) AS excerpt FROM notes";
+    String order = " ORDER BY updated_at DESC";
+    if (query.isEmpty()) return db.app().queryForList(select + order);
+    // 三元索引只产生候选，随后核对字面子串。单字、双字保持原有匹配语义。
+    String exact = "instr(lower(title||char(10)||plain_text),lower(?))>0";
+    int length = query.codePointCount(0, query.length());
+    if (length < 3 || query.indexOf(0) >= 0)
+      return db.app().queryForList(select + " WHERE " + exact + order, query);
+    var grams = new LinkedHashSet<String>();
+    for (int start : List.of(0, (length - 3) / 2, length - 3)) {
+      String gram =
+          query.substring(
+              query.offsetByCodePoints(0, start), query.offsetByCodePoints(0, start + 3));
+      grams.add("\"" + gram.replace("\"", "\"\"") + "\"");
+    }
+    return db.app()
+        .queryForList(
+            select
+                + " WHERE id IN (SELECT k.note_id FROM admin_notes_fts f JOIN admin_note_keys k ON k.seq=f.rowid WHERE admin_notes_fts MATCH ?) AND "
+                + exact
+                + order,
+            String.join(" AND ", grams),
+            query);
   }
 
   public Map<String, Object> get(String id) {
