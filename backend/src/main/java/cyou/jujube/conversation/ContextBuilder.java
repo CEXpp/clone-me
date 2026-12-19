@@ -1,7 +1,7 @@
 package cyou.jujube.conversation;
 
 import cyou.jujube.common.Json;
-import cyou.jujube.retrieval.HybridRetriever.Passage;
+import cyou.jujube.retrieval.Passage;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 

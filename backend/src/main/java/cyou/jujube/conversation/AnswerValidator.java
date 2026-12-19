@@ -1,6 +1,6 @@
 package cyou.jujube.conversation;
 
-import cyou.jujube.retrieval.HybridRetriever.Passage;
+import cyou.jujube.retrieval.Passage;
 import java.util.*;
 import java.util.stream.Collectors;
 import tools.jackson.databind.JsonNode;

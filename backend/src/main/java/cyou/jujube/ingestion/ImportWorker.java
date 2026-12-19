@@ -7,6 +7,7 @@ import cyou.jujube.common.Diagnostics;
 import cyou.jujube.common.FlowLog;
 import cyou.jujube.common.Json;
 import cyou.jujube.config.CloneProperties;
+import cyou.jujube.operations.StartupRecovery;
 import cyou.jujube.retrieval.TextIndex;
 import cyou.jujube.security.Crypto;
 import cyou.jujube.storage.Database;
@@ -14,14 +15,12 @@ import java.time.Clock;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.MDC;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 通过数据库任务表执行解析、草稿提取和索引发布，无需另行部署消息队列。 每次只领取一个任务，提取和向量构建分批推进；进度持久化，重启后可继续未完成的工作。
- * 缺配置或预算不足会暂停，需管理员修正后主动重试，避免后台反复产生付费请求。
+ * 兼容原资料工作流。笔记问答走独立的 NoteIndex。通过数据库任务表执行解析、草稿提取和索引发布，无需另行部署消息队列。
+ * 每次只领取一个任务，提取和向量构建分批推进；进度持久化，重启后可继续未完成的工作。 缺配置或预算不足会暂停，需管理员修正后主动重试，避免后台反复产生付费请求。
  */
 @Component
 public class ImportWorker {
@@ -34,7 +33,7 @@ public class ImportWorker {
   private final Diagnostics diagnostics;
   private final Clock clock;
   private final AtomicBoolean working = new AtomicBoolean();
-  private volatile boolean recovered;
+  private final StartupRecovery recovery;
 
   public ImportWorker(
       Database db,
@@ -44,7 +43,9 @@ public class ImportWorker {
       GenerationProvider generation,
       EmbeddingProvider embedding,
       Diagnostics diagnostics,
-      Clock clock) {
+      Clock clock,
+      StartupRecovery recovery) {
+    this.recovery = recovery;
     this.db = db;
     this.props = props;
     this.parser = parser;
@@ -55,36 +56,13 @@ public class ImportWorker {
     this.clock = clock;
   }
 
-  /** 进程重启后把未完成的运行中任务重新排队；已提交的游标和向量保留，避免从头重建。 */
-  @EventListener(ApplicationReadyEvent.class)
-  public void recover() {
-    // 重启时无法知道旧模型请求是否收费：费用保留为 UNCERTAIN，付费提取任务暂停。
-    // 本地解析和免费向量发布可重新排队；不能把所有 RUNNING 都无条件自动重试。
-    db.transaction(
-        sql -> {
-          sql.update(
-              "UPDATE ai_calls SET status=CASE WHEN reserved>0 THEN 'UNCERTAIN' ELSE 'FAILED' END,actual=CASE WHEN reserved>0 THEN actual ELSE 0 END,error_code='PROCESS_RESTARTED' WHERE status='RESERVED'");
-          sql.update(
-              "UPDATE jobs SET status=CASE WHEN type='EXTRACT' THEN 'PAUSED' ELSE 'QUEUED' END,error_code='PROCESS_RESTARTED',updated_at=? WHERE status='RUNNING'",
-              clock.millis());
-          sql.update(
-              "UPDATE jobs SET status='PAUSED',error_code='RECONCILIATION_REQUIRED',updated_at=? WHERE type='EXTRACT' AND status='QUEUED' AND EXISTS(SELECT 1 FROM ai_calls a WHERE a.request_id=jobs.id AND a.reserved>0 AND a.status='UNCERTAIN')",
-              clock.millis());
-          return null;
-        });
-    db.sessions().update("UPDATE chat_requests SET status='UNCERTAIN' WHERE status='RUNNING'");
-    db.sessions().update("UPDATE visitor_sessions SET lock_id=NULL,lock_until=0");
-    recovered = true;
-    FlowLog.step("JOB", "启动恢复完成：本地任务可续跑，不确定的付费任务等待人工核对", Map.of());
-  }
-
   @org.springframework.beans.factory.annotation.Value("${clone.jobs-enabled:true}")
   private boolean enabled;
 
   @Scheduled(fixedDelay = 1000)
   public void scheduledTick() {
     // fixedDelay 从本次方法结束后再计时；每次 tick 只推进一个任务或一个小批次。
-    if (enabled && recovered) tick();
+    if (enabled && recovery.completed()) tick();
   }
 
   /** 原子标志避免调度重入，数据库状态条件更新确保只领取仍在排队的任务，统一记录失败原因。 */

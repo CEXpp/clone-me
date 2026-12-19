@@ -3,7 +3,7 @@ package cyou.jujube.conversation;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cyou.jujube.common.Json;
-import cyou.jujube.retrieval.HybridRetriever.Passage;
+import cyou.jujube.retrieval.Passage;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 

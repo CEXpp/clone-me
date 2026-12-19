@@ -1,6 +1,6 @@
 package cyou.jujube.notes;
 
-import cyou.jujube.retrieval.HybridRetriever.Passage;
+import cyou.jujube.retrieval.Passage;
 import java.util.*;
 
 /** 显式传入才采集，离线评测使用；不落入访客响应、日志或生产数据库。 */

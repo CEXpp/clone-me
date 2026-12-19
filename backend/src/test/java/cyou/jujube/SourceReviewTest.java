@@ -45,7 +45,8 @@ class SourceReviewTest {
             generation,
             null,
             new Diagnostics(db, clock),
-            clock);
+            clock,
+            new cyou.jujube.operations.StartupRecovery(db, clock));
     var uploaded =
         sources.upload(
             new MockMultipartFile(
@@ -155,7 +156,8 @@ class SourceReviewTest {
             generation,
             null,
             new Diagnostics(upgraded, clock),
-            clock);
+            clock,
+            new cyou.jujube.operations.StartupRecovery(upgraded, clock));
     upgradedSources.enqueue("EXTRACT", sourceId);
     upgradedWorker.tick();
     assertEquals(0, generation.calls);

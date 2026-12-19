@@ -4,7 +4,8 @@ import cyou.jujube.ai.EmbeddingProvider;
 import cyou.jujube.ai.RerankProvider;
 import cyou.jujube.common.ApiException;
 import cyou.jujube.common.RequestDeadline;
-import cyou.jujube.retrieval.HybridRetriever;
+import cyou.jujube.retrieval.Passage;
+import cyou.jujube.retrieval.Retrieved;
 import cyou.jujube.retrieval.TextIndex;
 import cyou.jujube.storage.Database;
 import java.util.*;
@@ -257,11 +258,11 @@ public class NoteIndex {
     public static final SearchOptions DEFAULT = new SearchOptions(true, true);
   }
 
-  public HybridRetriever.Retrieved search(String request, String question) {
+  public Retrieved search(String request, String question) {
     return search(request, question, SearchOptions.DEFAULT, null);
   }
 
-  public HybridRetriever.Retrieved search(
+  public Retrieved search(
       String request, String question, SearchOptions options, RetrievalTrace trace) {
     RequestDeadline.check();
     if (trace != null) trace.query(question);
@@ -380,7 +381,7 @@ public class NoteIndex {
     }
     if (trace != null)
       trace.record("reranked", hits(selected, byId, relevance.isEmpty() ? ranks : relevance));
-    var passages = new ArrayList<HybridRetriever.Passage>();
+    var passages = new ArrayList<Passage>();
     var covered = new HashSet<String>();
     var readable = new HashSet<String>();
     if (!selected.isEmpty())
@@ -405,7 +406,7 @@ public class NoteIndex {
       String content = Database.text(r, "parent_content");
       if (content.isBlank()) content = Database.text(r, "content");
       passages.add(
-          new HybridRetriever.Passage(
+          new Passage(
               id,
               note,
               Database.text(r, "title"),
@@ -441,7 +442,7 @@ public class NoteIndex {
               .toList());
     if (trace != null) trace.result(semantic, fallback);
     RequestDeadline.check();
-    return new HybridRetriever.Retrieved("notes", passages, semantic, fallback);
+    return new Retrieved("notes", passages, semantic, fallback);
   }
 
   private record VectorMatch(String id, String note, long ordinal, double score) {
