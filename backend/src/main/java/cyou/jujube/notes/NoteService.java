@@ -2,7 +2,9 @@ package cyou.jujube.notes;
 
 import cyou.jujube.common.*;
 import cyou.jujube.config.CloneProperties;
+import cyou.jujube.config.OperationsProperties;
 import cyou.jujube.ingestion.DocumentParser;
+import cyou.jujube.operations.StorageCapacity;
 import cyou.jujube.security.Crypto;
 import cyou.jujube.storage.Database;
 import java.nio.file.*;
@@ -18,7 +20,16 @@ public class NoteService {
   private final CloneProperties props;
   private final DocumentParser parser;
 
+  private final StorageCapacity capacity;
+
   public NoteService(Database db, CloneProperties props, DocumentParser parser) {
+    this(db, props, parser, OperationsProperties.defaults());
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public NoteService(
+      Database db, CloneProperties props, DocumentParser parser, OperationsProperties limits) {
+    this.capacity = new StorageCapacity(db, props, limits);
     this.db = db;
     this.props = props;
     this.parser = parser;
@@ -72,6 +83,7 @@ public class NoteService {
   }
 
   public Object create(String sectionId, String name) {
+    capacity.checkWrite(4096);
     String id = UUID.randomUUID().toString();
     long now = System.currentTimeMillis();
     Database.required(db.app(), "SELECT id FROM note_sections WHERE id=?", sectionId);
@@ -99,6 +111,15 @@ public class NoteService {
           Database.required(sql, "SELECT id FROM note_sections WHERE id=?", edit.sectionId());
           if (Database.number(old, "revision") != edit.revision())
             throw new ApiException(409, "NOTE_CONFLICT", "笔记已在其他页面修改；本地草稿已保留，请重新打开后合并");
+          // 即使触达配额，仍允许保持正文不变并立即停止共享。
+          boolean revoke =
+              Database.number(old, "knowledge") == 1
+                  && (!edit.knowledge() || edit.deleted())
+                  && body.equals(old.get("body"))
+                  && title(edit.title()).equals(old.get("title"));
+          if (!revoke)
+            capacity.checkWrite(
+                3L * (body.length() + text.length() + Database.text(old, "body").length()));
           sql.update(
               "INSERT INTO note_history VALUES(?,?,?,?,?)",
               id,
@@ -117,6 +138,7 @@ public class NoteService {
               edit.deleted() ? 1 : 0,
               System.currentTimeMillis(),
               id);
+          if (!revoke) capacity.checkWrite(0);
           return null;
         });
     return get(id);
@@ -161,6 +183,7 @@ public class NoteService {
     if (file.isEmpty() || file.getSize() > 10 * 1024 * 1024)
       throw ApiException.badRequest("FILE_TOO_LARGE", "文件须为 1 字节至 10MB");
     String id = UUID.randomUUID().toString();
+    capacity.checkOriginal(file.getSize());
     Path dir = props.root().resolve("assets");
     Files.createDirectories(dir);
     Path target = dir.resolve(id);
@@ -214,6 +237,7 @@ public class NoteService {
       throw ApiException.badRequest("UNSUPPORTED_FORMAT", "支持 Markdown、TXT、文字 PDF、DOCX");
     if (file.isEmpty() || file.getSize() > 10 * 1024 * 1024)
       throw ApiException.badRequest("FILE_TOO_LARGE", "文件最大 10MB");
+    capacity.checkOriginal(file.getSize());
     Path temp = Files.createTempFile(props.root(), "note-import-", "." + format);
     try {
       file.transferTo(temp);

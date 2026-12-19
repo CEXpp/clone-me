@@ -135,6 +135,8 @@ public class RuntimeStatus implements ApplicationRunner {
     return Map.of(
         "ready",
         ready(),
+        "storage",
+        new StorageCapacity(db, props, options).usage(),
         "freeDiskBytes",
         Files.getFileStore(props.root()).getUsableSpace(),
         "lastCompletedJobAt",

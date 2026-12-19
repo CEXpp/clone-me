@@ -111,6 +111,29 @@ class NotesTest {
   }
 
   @Test
+  void capacityBlocksNewContentButDoesNotBlockRevocation() throws Exception {
+    String id = create().get("id").toString();
+    notes.save(id, edit(1, true, false, "正文"));
+    index.tick();
+    var usage = new StorageCapacity(db, props, OperationsProperties.defaults()).usage();
+    assertTrue(usage.notes() > 0 && usage.history() > 0 && usage.index() > 0);
+    assertEquals(usage.database(), usage.backupEstimate());
+    assertEquals(500L * 1024 * 1024, usage.backupLimit());
+    var full = new OperationsProperties(false, true, 0, 200, 200, 32, 3000, 20, 0);
+    var limited = new NoteService(db, props, new DocumentParser(), full);
+    assertThrows(ApiException.class, () -> limited.create("default", "新笔记"));
+    assertThrows(ApiException.class, () -> limited.save(id, edit(2, true, false, "修改")));
+    limited.save(id, edit(2, false, false, "正文"));
+    assertTrue(index.search("withdrawn", "正文").passages().isEmpty());
+    var noRoom = new OperationsProperties(false, true, 0, 200, 0, 32, 3000, 20, 256);
+    var guarded = new NoteService(db, props, new DocumentParser(), noRoom);
+    assertThrows(
+        ApiException.class,
+        () -> guarded.uploadAsset(id, new MockMultipartFile("file", new byte[] {1})));
+    assertEquals(0, db.app().queryForObject("SELECT COUNT(*) FROM note_assets", Integer.class));
+  }
+
+  @Test
   void importKeepsOriginalAndBackupRestoresAssets() throws Exception {
     var imported =
         (Map<?, ?>)
@@ -124,6 +147,8 @@ class NotesTest {
                     "数据库索引笔记".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     assertEquals(1, db.app().queryForObject("SELECT COUNT(*) FROM note_assets", Integer.class));
     assertEquals(0, ((Number) imported.get("knowledge")).intValue());
+    assertTrue(
+        new StorageCapacity(db, props, OperationsProperties.defaults()).usage().assets() > 0);
     var backup = new BackupService(db, props, Clock.systemUTC()).create();
     Path restored = root.resolve("restored");
     BackupRestore.restore(root.resolve("backups").resolve(backup.get("name").toString()), restored);

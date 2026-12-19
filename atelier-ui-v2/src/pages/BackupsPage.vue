@@ -8,6 +8,19 @@ const { busy, error, run } = useAction();
 const backups = ref<Backup[]>([]),
   notifications = ref<Notification[]>([]);
 const operations = ref<{
+  storage: {
+    notes: number;
+    history: number;
+    index: number;
+    assets: number;
+    originals: number;
+    database: number;
+    databaseLimit: number;
+    originalLimit: number;
+    backupEstimate: number;
+    backupLimit: number;
+    warning: boolean;
+  };
   freeDiskBytes: number;
   schemaVersion: number;
   stalledJobs: number;
@@ -16,6 +29,9 @@ const operations = ref<{
   tlsExpiresAt: number;
 } | null>(null);
 
+function mib(bytes: number) {
+  return (bytes / (1024 * 1024)).toFixed(2) + " MiB";
+}
 async function load() {
   [backups.value, notifications.value] = await Promise.all([
     api<Backup[]>("/api/admin/backups"),
@@ -68,6 +84,61 @@ onMounted(() => run(load));
 
     <p v-if="error" role="alert" class="error">{{ error }}</p>
 
+    <section
+      v-if="operations?.storage"
+      class="solid-panel p-4 space-y-3"
+      aria-label="资料容量"
+    >
+      <h2 class="font-semibold">资料容量与备份余量</h2>
+      <p v-if="operations.storage.warning" class="error" role="alert">
+        数据库、原件或备份预估用量已达上限的
+        80%。请先完成备份和恢复验证，再安排扩容或清理。
+      </p>
+      <dl class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+        <div>
+          <dt>笔记正文</dt>
+          <dd>{{ mib(operations.storage.notes) }}</dd>
+        </div>
+        <div>
+          <dt>修订历史</dt>
+          <dd>{{ mib(operations.storage.history) }}</dd>
+        </div>
+        <div>
+          <dt>检索片段与向量</dt>
+          <dd>{{ mib(operations.storage.index) }}</dd>
+        </div>
+        <div>
+          <dt>笔记附件</dt>
+          <dd>{{ mib(operations.storage.assets) }}</dd>
+        </div>
+      </dl>
+      <p class="text-sm">
+        数据库 {{ mib(operations.storage.database) }} /
+        {{ mib(operations.storage.databaseLimit) }} · 附件与原始资料
+        {{ mib(operations.storage.assets + operations.storage.originals) }} /
+        {{ mib(operations.storage.originalLimit) }}
+      </p>
+      <p>
+        预估备份 {{ mib(operations.storage.backupEstimate) }} /
+        {{ mib(operations.storage.backupLimit) }} ·
+        {{
+          operations.storage.backupEstimate > operations.storage.backupLimit
+            ? "超出"
+            : "剩余"
+        }}
+        {{
+          mib(
+            Math.abs(
+              operations.storage.backupLimit -
+                operations.storage.backupEstimate,
+            ),
+          )
+        }}
+      </p>
+      <p class="text-xs">
+        分项按内容字节计算。备份预估含数据库已用页和原始文件，实际大小以脱敏快照校验为准。
+      </p>
+    </section>
     <div v-if="operations" class="grid grid-cols-2 sm:grid-cols-4 gap-3">
       <div class="solid-panel p-3.5 space-y-1">
         <span class="mono-label">可用磁盘</span>

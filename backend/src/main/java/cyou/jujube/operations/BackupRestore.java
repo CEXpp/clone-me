@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /** 离线恢复到新目录；先校验全部内容，再原子交付，不覆盖已有运行数据。 */
 public final class BackupRestore {
-  private static final long MAX_BYTES = 500L * 1024 * 1024;
+  private static final long MAX_BYTES = StorageCapacity.BACKUP_LIMIT;
 
   private BackupRestore() {}
 

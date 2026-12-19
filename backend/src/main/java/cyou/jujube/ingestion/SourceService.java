@@ -40,19 +40,7 @@ public class SourceService {
   }
 
   public void checkStorage() {
-    // SQLite 删除后的空闲页可被新写入复用；不能把清理后的数据库永久卡在容量保护中。
-    long bytes =
-        (db.app().queryForObject("PRAGMA page_count", Long.class)
-                - db.app().queryForObject("PRAGMA freelist_count", Long.class))
-            * db.app().queryForObject("PRAGMA page_size", Long.class);
-    if (bytes >= limits.maxDatabaseMb() * 1024 * 1024)
-      throw ApiException.unavailable("DATABASE_CAPACITY_REACHED", "数据库达到当前容量上限，请先清理历史版本或调整经过验证的容量");
-    try {
-      if (Files.getFileStore(props.root()).getUsableSpace() < limits.minFreeDiskMb() * 1024 * 1024)
-        throw ApiException.unavailable("DISK_SPACE_LOW", "存储空间不足，已暂停资料处理，请管理员检查");
-    } catch (IOException ex) {
-      throw ApiException.unavailable("STORAGE_UNAVAILABLE", "无法访问资料存储");
-    }
+    new cyou.jujube.operations.StorageCapacity(db, props, limits).checkWrite(0);
   }
 
   /** 校验文件和字段映射后以随机名称落盘，再创建资料记录和解析任务；数据库失败时清理本次文件。 */
@@ -88,15 +76,7 @@ public class SourceService {
     // name 用于界面展示，stored 用于磁盘保存；不把用户文件名直接当作服务器路径。
     Path directory = props.root().resolve("sources");
     Files.createDirectories(directory);
-    long bytes = 0;
-    try (var paths = Files.list(directory)) {
-      for (Path path :
-          paths
-              .filter(p -> Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS))
-              .toList()) bytes += Files.size(path);
-    }
-    if (bytes + content.length > limits.maxSourceMb() * 1024 * 1024)
-      throw ApiException.badRequest("SOURCE_CAPACITY_REACHED", "资料总大小达到上限，请先清理历史资料或调整容量");
+    new cyou.jujube.operations.StorageCapacity(db, props, limits).checkOriginal(content.length);
     FlowLog.step(
         "UPLOAD",
         "文件校验通过，开始以随机名称保存原件",

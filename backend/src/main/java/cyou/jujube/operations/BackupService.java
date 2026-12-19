@@ -27,7 +27,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class BackupService {
   private static final Logger LOG = LoggerFactory.getLogger(BackupService.class);
-  private static final long MAX_TOTAL = 500L * 1024 * 1024;
+  private static final long MAX_TOTAL = StorageCapacity.BACKUP_LIMIT;
   private final Database db;
   private final CloneProperties props;
   private final Clock clock;
