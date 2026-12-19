@@ -6,13 +6,7 @@ import { ATELIER_ASSETS } from "./atelierAssets";
 import { lqipStyle } from "./lqip";
 import { DecodedImageLru, selectFolioTier, selectFolioUrl } from "./prefetch";
 import { loadPublicProfile, resetProfileCache } from "./shared";
-import {
-  extractTrustScore,
-  formatLocation,
-  formatNetwork,
-  formatNetworkType,
-  parseVisitorNode,
-} from "./visitorLocation";
+import { loadVisitorLocation } from "./visitorLocation";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -93,38 +87,28 @@ describe("公开名片并发去重与会话缓存", () => {
   });
 });
 
-describe("来访节点 JSON 纯净字段格式化", () => {
-  it("准确提取行政区划、ASN 网络名、简洁属性标签与可信度", () => {
-    const node = parseVisitorNode("3.133.175.237", {
-      country: "United States",
-      region: "Ohio",
-      city: "Columbus",
-      district: "unknown",
-      asn: 16509,
-      asOrganization: "Amazon.com, Inc.",
-      is_datacenter: true,
-      trust_score: 81,
-    });
-    expect(node).toEqual({
-      ip: "3.133.175.237",
-      place: "United States · Ohio · Columbus",
-      network: "AS16509 · Amazon.com, Inc.",
-      networkType: "数据中心",
-      trustScore: 81,
-    });
-  });
-
-  it("空值、占位符与异常分值自动隐藏，不伪造文案", () => {
-    expect(formatLocation({ country: "N/A", region: "-", city: "上海" })).toBe(
+describe("来访地区", () => {
+  it("仅请求同源接口，不把其他字段带到界面", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ region: "上海", ip: "example" }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await loadVisitorLocation(new AbortController().signal)).toBe(
       "上海",
     );
-    expect(formatNetwork({ asn: "AS4134", isp: "ChinaNet" })).toBe(
-      "AS4134 · ChinaNet",
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/public/region",
+      expect.objectContaining({
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+      }),
     );
-    expect(formatNetworkType({ isResidential: true })).toBe("家庭宽带");
-    expect(formatNetworkType({ is_mobile: true })).toBe("移动网络");
-    expect(formatNetworkType({})).toBe("");
-    expect(extractTrustScore({ trust_score: 120 })).toBeNull();
-    expect(extractTrustScore({ trustScore: "94.2" })).toBe(94);
+  });
+  it("缺少地区时不伪造地址", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({})));
+    expect(await loadVisitorLocation(new AbortController().signal)).toBe(
+      "未知",
+    );
   });
 });

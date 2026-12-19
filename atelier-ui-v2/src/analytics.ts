@@ -43,6 +43,17 @@ export function resetAnalyticsState() {
   lastSentAt = 0;
 }
 
+function landingSource() {
+  try {
+    const source = new URL(document.referrer);
+    return ["https:", "http:"].includes(source.protocol)
+      ? source.protocol + "//" + source.hostname
+      : "";
+  } catch {
+    return "";
+  }
+}
+
 export function reportPublicVisit(path: string, now = Date.now()) {
   const page = publicPageKey(path);
   if (!page) return;
@@ -55,7 +66,7 @@ export function reportPublicVisit(path: string, now = Date.now()) {
     ? {
         page,
         landing: true,
-        referrer: typeof document !== "undefined" ? document.referrer : "",
+        referrer: landingSource(),
       }
     : { page, landing: false };
 
@@ -65,6 +76,7 @@ export function reportPublicVisit(path: string, now = Date.now()) {
     credentials: "same-origin",
     cache: "no-store",
     keepalive: true,
+    referrerPolicy: "no-referrer",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   }).catch(() => {

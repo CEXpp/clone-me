@@ -646,6 +646,11 @@ class BusinessFlowTest {
     Browser visitor = new Browser();
     assertEquals(401, visitor.get("/api/admin/analytics").statusCode());
 
+    var region = visitor.get("/api/public/region");
+    assertEquals(200, region.statusCode());
+    assertTrue(region.headers().firstValue("cache-control").orElse("").contains("no-store"));
+    assertEquals(Set.of("region"), Json.read(region.body()).propertyNames());
+    assertFalse(region.body().contains("127.0.0.1"));
     // 访客无需先取 CSRF 即可上报公开访问
     var visitResponse =
         visitor.http.send(

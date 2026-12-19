@@ -517,6 +517,12 @@ public class VisitAnalyticsService {
     return trimmed.length() > 256 ? trimmed.substring(0, 256) : trimmed;
   }
 
+  /** 访客界面只返回国家或省级标签，使用与访问统计相同的本地数据库。 */
+  public String regionLabel(String remoteAddress) {
+    var region = resolver.resolve(remoteAddress);
+    return IpRegionResolver.provinceLabel(region.country(), region.province());
+  }
+
   String normalizeReferrer(String referrer, String serverName) {
     if (referrer == null || referrer.isBlank()) return "direct";
     String raw = referrer.trim();
