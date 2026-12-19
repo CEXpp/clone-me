@@ -265,12 +265,7 @@ public class NoteIndex {
       String request, String question, SearchOptions options, RetrievalTrace trace) {
     RequestDeadline.check();
     if (trace != null) trace.query(question);
-    var rows =
-        db.app()
-            .queryForList(
-                "SELECT c.*,n.title,p.heading_path,p.content AS parent_content,b.name AS notebook,s.name AS section FROM note_chunks c JOIN notes n ON n.id=c.note_id LEFT JOIN note_chunk_parents p ON p.id=c.parent_id JOIN note_sections s ON s.id=n.section_id JOIN notebooks b ON b.id=s.notebook_id WHERE n.knowledge=1 AND n.deleted=0 AND c.revision=n.revision");
     var byId = new HashMap<String, Map<String, Object>>();
-    rows.forEach(r -> byId.put(Database.text(r, "id"), r));
     var lexicalIds = new ArrayList<String>();
     var semanticIds = new ArrayList<String>();
     var ranks = new HashMap<String, Double>();
@@ -283,8 +278,10 @@ public class NoteIndex {
                   query);
       for (var match : matches) {
         String id = Database.text(match, "chunk_id");
-        if (byId.containsKey(id)) lexicalIds.add(id);
+        lexicalIds.add(id);
       }
+      readCandidates(lexicalIds, byId);
+      lexicalIds.removeIf(id -> !byId.containsKey(id));
       for (int i = 0; i < lexicalIds.size(); i++)
         ranks.merge(lexicalIds.get(i), 1.0 / (61 + i), Double::sum);
     }
@@ -294,31 +291,32 @@ public class NoteIndex {
     if (options.semantic() && embedding.configured())
       try {
         float[] vector = embedding.embed(request, question);
-        var scored =
-            rows.stream()
-                .filter(
-                    r ->
-                        r.get("embedding") != null
-                            && r.get("parent_id") != null
-                            && embedding.fingerprint().equals(r.get("fingerprint")))
-                .map(
-                    r ->
-                        Map.entry(
-                            Database.text(r, "id"),
-                            TextIndex.similarity(
-                                vector, TextIndex.decode((byte[]) r.get("embedding")))))
-                .filter(e -> e.getValue() >= 0.30)
-                .sorted(
-                    Map.Entry.<String, Double>comparingByValue()
-                        .reversed()
-                        .thenComparing(e -> Database.text(byId.get(e.getKey()), "note_id"))
-                        .thenComparingLong(e -> Database.number(byId.get(e.getKey()), "ordinal")))
-                .limit(40)
-                .toList();
-        for (int i = 0; i < scored.size(); i++) {
-          semanticIds.add(scored.get(i).getKey());
-          ranks.merge(scored.get(i).getKey(), 1.0 / (61 + i), Double::sum);
-        }
+        // 只扫描向量列，堆中保留最佳 40 项。重排前才加载相应片段。
+        var best = new PriorityQueue<VectorMatch>(40, VectorMatch.ORDER.reversed());
+        db.app()
+            .query(
+                "SELECT c.id,c.note_id,c.ordinal,c.embedding FROM note_chunks c JOIN notes n ON n.id=c.note_id WHERE c.revision=n.revision AND n.knowledge=1 AND n.deleted=0 AND c.parent_id IS NOT NULL AND c.fingerprint=? AND c.embedding IS NOT NULL",
+                (org.springframework.jdbc.core.RowCallbackHandler)
+                    row -> {
+                      RequestDeadline.check();
+                      double score =
+                          TextIndex.similarity(vector, TextIndex.decode(row.getBytes(4)));
+                      if (!(score >= 0.30)) return;
+                      var item =
+                          new VectorMatch(
+                              row.getString(1), row.getString(2), row.getLong(3), score);
+                      if (best.size() < 40) best.add(item);
+                      else if (VectorMatch.ORDER.compare(item, best.peek()) < 0) {
+                        best.remove();
+                        best.add(item);
+                      }
+                    },
+                embedding.fingerprint());
+        best.stream().sorted(VectorMatch.ORDER).map(VectorMatch::id).forEach(semanticIds::add);
+        readCandidates(semanticIds, byId);
+        semanticIds.removeIf(id -> !byId.containsKey(id));
+        for (int i = 0; i < semanticIds.size(); i++)
+          ranks.merge(semanticIds.get(i), 1.0 / (61 + i), Double::sum);
         semantic = true;
       } catch (ApiException ex) {
         if (Set.of("DAILY_BUDGET_REACHED", "RUN_BUDGET_REACHED", "REQUEST_TIMEOUT")
@@ -384,9 +382,19 @@ public class NoteIndex {
       trace.record("reranked", hits(selected, byId, relevance.isEmpty() ? ranks : relevance));
     var passages = new ArrayList<HybridRetriever.Passage>();
     var covered = new HashSet<String>();
+    var readable = new HashSet<String>();
+    if (!selected.isEmpty())
+      readable.addAll(
+          db.app()
+              .queryForList(
+                  "SELECT c.id FROM note_chunks c JOIN notes n ON n.id=c.note_id WHERE c.revision=n.revision AND n.knowledge=1 AND n.deleted=0 AND c.id IN ("
+                      + placeholders(selected)
+                      + ")",
+                  String.class,
+                  selected.toArray()));
     for (String id : selected) {
       if (passages.size() >= 8) break;
-      if (!available(id)) continue;
+      if (!readable.contains(id)) continue;
       var r = byId.get(id);
       long ordinal = Database.number(r, "ordinal");
       String note = Database.text(r, "note_id");
@@ -434,6 +442,30 @@ public class NoteIndex {
     if (trace != null) trace.result(semantic, fallback);
     RequestDeadline.check();
     return new HybridRetriever.Retrieved("notes", passages, semantic, fallback);
+  }
+
+  private record VectorMatch(String id, String note, long ordinal, double score) {
+    static final Comparator<VectorMatch> ORDER =
+        Comparator.comparingDouble(VectorMatch::score)
+            .reversed()
+            .thenComparing(VectorMatch::note)
+            .thenComparingLong(VectorMatch::ordinal);
+  }
+
+  private static String placeholders(List<String> ids) {
+    return String.join(",", Collections.nCopies(ids.size(), "?"));
+  }
+
+  private void readCandidates(List<String> ids, Map<String, Map<String, Object>> rows) {
+    var missing = ids.stream().filter(id -> !rows.containsKey(id)).toList();
+    if (missing.isEmpty()) return;
+    db.app()
+        .queryForList(
+            "SELECT c.id,c.note_id,c.revision,c.ordinal,c.content,c.context_text,c.parent_id,n.title,p.heading_path,p.content AS parent_content,b.name AS notebook,s.name AS section FROM note_chunks c JOIN notes n ON n.id=c.note_id LEFT JOIN note_chunk_parents p ON p.id=c.parent_id JOIN note_sections s ON s.id=n.section_id JOIN notebooks b ON b.id=s.notebook_id WHERE c.revision=n.revision AND n.knowledge=1 AND n.deleted=0 AND c.id IN ("
+                + placeholders(missing)
+                + ")",
+            missing.toArray())
+        .forEach(row -> rows.put(Database.text(row, "id"), row));
   }
 
   private static List<RetrievalTrace.Hit> hits(

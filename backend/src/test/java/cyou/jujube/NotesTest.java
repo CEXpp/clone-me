@@ -207,6 +207,23 @@ class NotesTest {
   }
 
   @Test
+  void singleHanAndFollowUpsKeepTheNewSubject() {
+    String id = create().get("id").toString();
+    notes.save(id, edit(1, true, false, "锁"));
+    index.tick();
+    assertFalse(index.search("one", "锁").passages().isEmpty());
+    List<Map<String, Object>> history =
+        List.of(Map.of("role", "user", "content", "旧问题".repeat(500)));
+    String follow = cyou.jujube.conversation.ChatService.retrievalQuery("它的 SQLite 代价呢？", history);
+    assertTrue(follow.startsWith("它的 SQLite 代价呢？\n旧问题"));
+    assertTrue(follow.length() < 80);
+    assertTrue(cyou.jujube.retrieval.TextIndex.query(follow).contains("sqlite"));
+    assertEquals(
+        "为什么选择 Redis？",
+        cyou.jujube.conversation.ChatService.retrievalQuery("为什么选择 Redis？", history));
+  }
+
+  @Test
   void slowEmbeddingCannotPublishAnObsoleteRevision() {
     String id = create().get("id").toString();
     notes.save(id, edit(1, true, false, "Java 旧正文"));
