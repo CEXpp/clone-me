@@ -14,6 +14,12 @@ const operations = ref<{
   uncertainCalls: number;
   failedNotifications: number;
   tlsExpiresAt: number;
+  noteIndex: {
+    pending: number;
+    failed: number;
+    lexicalOnly: number;
+    oldestUpdatedAt: number;
+  };
 } | null>(null);
 
 async function load() {
@@ -94,6 +100,21 @@ onMounted(() => run(load));
         </p>
       </div>
     </div>
+
+    <section v-if="operations?.noteIndex" class="solid-panel p-4 space-y-3">
+      <h2 class="text-sm font-semibold">共享笔记索引</h2>
+      <p>
+        同步未完成 {{ operations.noteIndex.pending }} 篇 · 同步失败
+        {{ operations.noteIndex.failed }} 篇 · 仅关键词可用
+        {{ operations.noteIndex.lexicalOnly }} 篇
+      </p>
+      <p v-if="operations.noteIndex.oldestUpdatedAt" class="text-sm">
+        待同步笔记最早修改于 {{ date(operations.noteIndex.oldestUpdatedAt) }}
+      </p>
+      <p role="alert" v-if="operations.noteIndex.failed" class="error">
+        请在知识库查看失败笔记，检查向量服务和配置后手动重试。
+      </p>
+    </section>
 
     <section class="solid-panel p-4 space-y-3">
       <h2 class="text-sm font-semibold">一致性归档（{{ backups.length }}）</h2>

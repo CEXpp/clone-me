@@ -320,6 +320,29 @@ class NotesTest {
   }
 
   @Test
+  void rebuildingAnIdenticalRevisionPreservesExcerptReferences() {
+    String id = create().get("id").toString();
+    notes.save(id, edit(1, true, false, "原文资料"));
+    db.app().update("UPDATE notes SET index_error='EMBEDDING_HTTP_503' WHERE id=?", id);
+    var stale = RuntimeStatus.noteIndexStatus(db);
+    assertEquals(1, stale.failed());
+    assertTrue(stale.oldestUpdatedAt() > 0);
+    index.tick();
+    var first = index.search("initial", "原文资料").passages().getFirst();
+    assertEquals(1, RuntimeStatus.noteIndexStatus(db).lexicalOnly());
+    assertEquals(0, RuntimeStatus.noteIndexStatus(db).pending());
+    db.app().update("UPDATE notes SET indexed_revision=0 WHERE id=?", id);
+    index.tick();
+    assertTrue(index.available(first.id()));
+    notes.save(id, edit(2, true, false, "已经变化的资料"));
+    index.tick();
+    assertFalse(index.available(first.id()));
+    notes.save(id, edit(3, false, false, "不公开"));
+    assertEquals(0, RuntimeStatus.noteIndexStatus(db).pending());
+    assertEquals(0, RuntimeStatus.noteIndexStatus(db).lexicalOnly());
+  }
+
+  @Test
   void embeddingConfigurationChangesAutomaticallyRebuildTheIndex() {
     String id = create().get("id").toString();
     notes.save(id, edit(1, true, false, "数据库索引查询正文"));

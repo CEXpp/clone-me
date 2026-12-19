@@ -57,7 +57,7 @@ public class NoteIndex {
     for (var note :
         db.app()
             .queryForList(
-                "SELECT n.*,b.name AS notebook,s.name AS section FROM notes n JOIN note_sections s ON s.id=n.section_id JOIN notebooks b ON b.id=s.notebook_id WHERE n.knowledge=1 AND n.deleted=0 AND (n.revision!=n.indexed_revision OR n.index_fingerprint NOT IN (?,?)) AND (n.index_error='' OR n.index_fingerprint LIKE 'pending|%') ORDER BY n.updated_at,n.id LIMIT 2",
+                "SELECT n.*,b.name AS notebook,s.name AS section FROM notes n JOIN note_sections s ON s.id=n.section_id JOIN notebooks b ON b.id=s.notebook_id WHERE n.knowledge=1 AND n.deleted=0 AND (n.revision!=n.indexed_revision OR n.index_fingerprint NOT IN (?,?)) AND (n.index_error='' OR n.index_fingerprint LIKE 'pending|%' OR n.index_error GLOB 'EMBEDDING_*') ORDER BY n.updated_at,n.id LIMIT 2",
                 fingerprint, PENDING + fingerprint)) {
       String id = Database.text(note, "id");
       long revision = Database.number(note, "revision");
@@ -72,6 +72,14 @@ public class NoteIndex {
                       embedding.fingerprint()))
             cache.put(Database.text(child, "context_text"), (byte[]) child.get("embedding"));
         }
+        // 模型切换或手动重建时，原修订、命中块和父块原文均相同才保留已发给访客的引用编号。
+        var previous = new HashMap<Long, Map<String, Object>>();
+        for (var row :
+            db.app()
+                .queryForList(
+                    "SELECT c.id,c.ordinal,c.context_text,p.content FROM note_chunks c JOIN note_chunk_parents p ON p.id=c.parent_id WHERE c.note_id=? AND c.revision=?",
+                    id,
+                    revision)) previous.put(Database.number(row, "ordinal"), row);
         var parents = StructuredChunks.split(Database.text(note, "body"));
         var prepared = new ArrayList<IndexedChild>();
         var parentIds = new ArrayList<String>();
@@ -88,7 +96,12 @@ public class NoteIndex {
             String enriched = context + "\n\n" + child.content();
             prepared.add(
                 new IndexedChild(
-                    parentId, child.kind(), child.content(), enriched, cache.get(enriched)));
+                    parentId,
+                    parent.content(),
+                    child.kind(),
+                    child.content(),
+                    enriched,
+                    cache.get(enriched)));
           }
         }
         db.transaction(
@@ -114,7 +127,14 @@ public class NoteIndex {
                     parents.get(i).content());
               for (int i = 0; i < prepared.size(); i++) {
                 var child = prepared.get(i);
-                String chunkId = UUID.randomUUID().toString(),
+                var old = previous.get((long) i);
+                String
+                    chunkId =
+                        old != null
+                                && child.context().equals(old.get("context_text"))
+                                && child.original().equals(old.get("content"))
+                            ? Database.text(old, "id")
+                            : UUID.randomUUID().toString(),
                     terms = TextIndex.terms(child.context());
                 sql.update(
                     "INSERT INTO note_chunks(id,note_id,revision,ordinal,content,terms,embedding,fingerprint,parent_id,kind,context_text) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -216,7 +236,7 @@ public class NoteIndex {
   }
 
   private record IndexedChild(
-      String parent, String kind, String content, String context, byte[] vector) {}
+      String parent, String original, String kind, String content, String context, byte[] vector) {}
 
   public String fingerprint() {
     return StructuredChunks.VERSION
