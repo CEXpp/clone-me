@@ -90,6 +90,13 @@ public class PublicController {
 
   public record VisitReport(String page, String referrer, Boolean landing) {}
 
+  @GetMapping("/api/public/region")
+  org.springframework.http.ResponseEntity<Map<String, String>> region(HttpServletRequest request) {
+    return org.springframework.http.ResponseEntity.ok()
+        .cacheControl(org.springframework.http.CacheControl.noStore())
+        .body(Map.of("region", analytics.regionLabel(request.getRemoteAddr())));
+  }
+
   @PostMapping("/api/public/visit")
   org.springframework.http.ResponseEntity<Void> visit(
       @RequestBody(required = false) VisitReport body, HttpServletRequest request) {

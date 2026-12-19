@@ -50,7 +50,7 @@ describe("公开页匿名访问上报", () => {
     expect(JSON.parse(firstOptions.body as string)).toEqual({
       page: "home",
       landing: true,
-      referrer: "https://github.com/CEXpp/clone-me",
+      referrer: "https://github.com",
     });
 
     const [, secondOptions] = fetchMock.mock.calls[1];

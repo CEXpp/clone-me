@@ -62,7 +62,7 @@ public class SecurityConfig {
                 h.contentSecurityPolicy(
                     c ->
                         c.policyDirectives(
-                            "default-src 'self'; img-src 'self' https://card.net.coffee; connect-src 'self' https://api.ipify.org https://card.net.coffee; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")))
+                            "default-src 'self'; img-src 'self'; connect-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")))
         .exceptionHandling(
             e ->
                 e.authenticationEntryPoint(
