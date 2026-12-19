@@ -45,10 +45,11 @@ test("暗曜刺绣序章、丝穗画布、花卉抽屉、双人藏卷与笔记�
   await sheet.getByRole("button", { name: "关闭面板" }).click();
   await expect(sheet).toBeHidden();
 
+  // 桌面与移动共用临时库。空召回样本不能包含上轮已共享的“笔记”等标题词。
   // 4. 通过首屏 Omnibox 直发问题进入 /chat，验证续聊与清除
   await page
     .getByLabel("快速提问", { exact: true })
-    .fill("共享笔记中有星际旅行的资料吗？");
+    .fill("星际旅行需要多少燃料？");
   await page
     .locator("form.omnibox")
     .getByRole("button", { name: /提问/ })
@@ -61,14 +62,14 @@ test("暗曜刺绣序章、丝穗画布、花卉抽屉、双人藏卷与笔记�
 
   await page.reload();
   await expect(
-    page.getByText("共享笔记中有星际旅行的资料吗？", { exact: true }),
+    page.getByText("星际旅行需要多少燃料？", { exact: true }),
   ).toBeVisible();
 
   await page.getByRole("button", { name: "新开问答" }).click();
   const confirmDialog = page.getByRole("dialog");
   await confirmDialog.getByRole("button", { name: "确认清除" }).click();
   await expect(
-    page.getByText("共享笔记中有星际旅行的资料吗？", { exact: true }),
+    page.getByText("星际旅行需要多少燃料？", { exact: true }),
   ).toHaveCount(0);
 
   // 验证从笔记问答可返回序章并通过顶部纯中文导航切换
