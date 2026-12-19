@@ -64,6 +64,21 @@ temp=Path(sys.argv[1])
 jar=http.cookiejar.CookieJar()
 opener=urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(temp/'certs/live/clone.test/fullchain.pem'))),urllib.request.HTTPCookieProcessor(jar))
 csrf=json.load(opener.open('https://127.0.0.1:18443/api/auth/csrf'))
+# Exercise the real gateway limits without writing an authenticated notebook.
+import http.client
+note='/api/admin/notes/11111111-1111-4111-8111-111111111111'
+tls=ssl.create_default_context(cafile=str(temp/'certs/live/clone.test/fullchain.pem'))
+for path,method,size,limit in [(note,'PUT',400*1024,4*1024*1024),(note+'/assets','POST',600*1024,12*1024*1024)]:
+    conn=http.client.HTTPSConnection('127.0.0.1',18443,context=tls,timeout=10)
+    conn.request(method,path,body=b'x'*size,headers={'Content-Type':'application/octet-stream'})
+    status=conn.getresponse().status
+    conn.close()
+    assert status in (401,403),(path,status)
+    conn=http.client.HTTPSConnection('127.0.0.1',18443,context=tls,timeout=10)
+    conn.request(method,path,headers={'Content-Length':str(limit+1),'Expect':'100-continue'})
+    status=conn.getresponse().status
+    conn.close()
+    assert status==413,(path,status)
 for n in range(3):
     request=urllib.request.Request('https://127.0.0.1:18443/api/public/session',data=b'{}',headers={'Content-Type':'application/json',csrf['headerName']:csrf['token'],'X-Forwarded-For':f'203.0.113.{n+1}'})
     with opener.open(request) as response: assert response.status==200
