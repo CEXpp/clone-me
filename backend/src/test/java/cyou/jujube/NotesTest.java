@@ -154,6 +154,59 @@ class NotesTest {
   }
 
   @Test
+  void textTracksCurrentRevisionDuringOutagesAndRetryIsBounded() {
+    String id = create().get("id").toString();
+    notes.save(id, edit(1, true, false, "oldunique"));
+    index.tick();
+    var old = index.search("first", "oldunique").passages().getFirst();
+    notes.save(id, edit(2, true, false, "newunique"));
+    assertFalse(index.available(old.id()));
+    assertTrue(index.search("race", "oldunique").passages().isEmpty());
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    var model =
+        new EmbeddingProvider() {
+          public boolean configured() {
+            return true;
+          }
+
+          public String fingerprint() {
+            return "fixture";
+          }
+
+          public float[] embed(String request, String text) {
+            if (calls.incrementAndGet() <= 4)
+              throw ApiException.unavailable("EMBEDDING_HTTP_503", "test");
+            return new float[] {1, 0};
+          }
+        };
+    var rebuilding = new NoteIndex(db, model);
+    rebuilding.tick();
+    assertFalse(index.search("current", "newunique").passages().isEmpty());
+    assertTrue(index.search("no-old", "oldunique").passages().isEmpty());
+    for (int i = 1; i <= 3; i++) {
+      assertTrue(Database.text(notes.get(id), "index_error").startsWith("RETRY:" + i + ":"));
+      new NoteIndex(db, model).tick();
+      assertEquals(i, calls.get());
+      db.app()
+          .update(
+              "UPDATE notes SET index_error=? WHERE id=?",
+              "RETRY:" + i + ":0:EMBEDDING_HTTP_503",
+              id);
+      rebuilding.tick();
+    }
+    assertEquals("EMBEDDING_HTTP_503", Database.text(notes.get(id), "index_error"));
+    rebuilding.tick();
+    assertEquals(4, calls.get());
+    db.app().update("UPDATE notes SET index_error='',indexed_revision=0 WHERE id=?", id);
+    rebuilding.tick();
+    assertEquals(rebuilding.fingerprint(), notes.get(id).get("index_fingerprint"));
+    notes.save(id, edit(3, true, false, "newunique"));
+    rebuilding.tick();
+    assertEquals(5, calls.get(), "相同文本和模型应复用向量");
+    assertEquals(4, Database.number(notes.get(id), "indexed_revision"));
+  }
+
+  @Test
   void slowEmbeddingCannotPublishAnObsoleteRevision() {
     String id = create().get("id").toString();
     notes.save(id, edit(1, true, false, "Java 旧正文"));
@@ -175,7 +228,12 @@ class NotesTest {
               }
             });
     slow.tick();
-    assertEquals(0, db.app().queryForObject("SELECT COUNT(*) FROM note_chunks", Integer.class));
+    assertEquals(
+        0,
+        db.app()
+            .queryForObject(
+                "SELECT COUNT(*) FROM note_chunks WHERE embedding IS NOT NULL", Integer.class));
+    assertTrue(index.search("stale", "旧正文").passages().isEmpty());
     assertEquals(3, Database.number(notes.get(id), "revision"));
     index.tick();
     assertFalse(index.search("latest", "Java 新正文").passages().isEmpty());

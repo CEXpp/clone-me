@@ -34,20 +34,44 @@ public class NoteIndex {
 
   @Scheduled(fixedDelay = 10000)
   public void scheduled() {
-    if (enabled) tick();
+    if (enabled) publishText();
   }
 
-  public synchronized void tick() {
+  // 索引任务分开调度。慢向量服务不能占住关键词更新的调度线程。
+  @Scheduled(fixedDelay = 10000)
+  public void scheduledVectors() {
+    if (enabled) fillVectors();
+  }
+
+  public void tick() {
+    publishText();
+    fillVectors();
+  }
+
+  private static final String PENDING = "pending|";
+  private final Object vectorLock = new Object();
+
+  private synchronized void publishText() {
 
     String fingerprint = fingerprint();
     for (var note :
         db.app()
             .queryForList(
-                "SELECT n.*,b.name AS notebook,s.name AS section FROM notes n JOIN note_sections s ON s.id=n.section_id JOIN notebooks b ON b.id=s.notebook_id WHERE n.knowledge=1 AND n.deleted=0 AND (n.revision!=n.indexed_revision OR n.index_fingerprint!=?) AND n.index_error='' LIMIT 2",
-                fingerprint)) {
+                "SELECT n.*,b.name AS notebook,s.name AS section FROM notes n JOIN note_sections s ON s.id=n.section_id JOIN notebooks b ON b.id=s.notebook_id WHERE n.knowledge=1 AND n.deleted=0 AND (n.revision!=n.indexed_revision OR n.index_fingerprint NOT IN (?,?)) AND (n.index_error='' OR n.index_fingerprint LIKE 'pending|%') ORDER BY n.updated_at,n.id LIMIT 2",
+                fingerprint, PENDING + fingerprint)) {
       String id = Database.text(note, "id");
       long revision = Database.number(note, "revision");
       try {
+        var cache = new HashMap<String, byte[]>();
+        if (embedding.configured()) {
+          for (var child :
+              db.app()
+                  .queryForList(
+                      "SELECT context_text,embedding FROM note_chunks WHERE note_id=? AND fingerprint=? AND embedding IS NOT NULL",
+                      id,
+                      embedding.fingerprint()))
+            cache.put(Database.text(child, "context_text"), (byte[]) child.get("embedding"));
+        }
         var parents = StructuredChunks.split(Database.text(note, "body"));
         var prepared = new ArrayList<IndexedChild>();
         var parentIds = new ArrayList<String>();
@@ -64,13 +88,7 @@ public class NoteIndex {
             String enriched = context + "\n\n" + child.content();
             prepared.add(
                 new IndexedChild(
-                    parentId,
-                    child.kind(),
-                    child.content(),
-                    enriched,
-                    embedding.configured()
-                        ? TextIndex.encode(embedding.embed("note-" + id, enriched))
-                        : null));
+                    parentId, child.kind(), child.content(), enriched, cache.get(enriched)));
           }
         }
         db.transaction(
@@ -116,7 +134,9 @@ public class NoteIndex {
               sql.update(
                   "UPDATE notes SET indexed_revision=?,index_fingerprint=?,index_error='' WHERE id=?",
                   revision,
-                  fingerprint,
+                  embedding.configured() && prepared.stream().anyMatch(c -> c.vector() == null)
+                      ? PENDING + fingerprint
+                      : fingerprint,
                   id);
               return null;
             });
@@ -127,6 +147,70 @@ public class NoteIndex {
                 ex instanceof ApiException api ? api.code() : "INDEX_FAILED",
                 id,
                 revision);
+      }
+    }
+  }
+
+  private void fillVectors() {
+    if (!embedding.configured()) return;
+    synchronized (vectorLock) {
+      String pending = PENDING + fingerprint();
+      // RETRY:次数:下次尝试时间(秒):错误码，复用原状态列，重启后保留退避进度。
+      for (var note :
+          db.app()
+              .queryForList(
+                  "SELECT id,revision,index_error FROM notes WHERE knowledge=1 AND deleted=0 AND revision=indexed_revision AND index_fingerprint=? AND (index_error='' OR (index_error GLOB 'RETRY:[1-3]:*' AND CAST(substr(index_error,9) AS INTEGER)<=unixepoch())) ORDER BY updated_at,id LIMIT 2",
+                  pending)) {
+        String id = Database.text(note, "id");
+        long revision = Database.number(note, "revision");
+        String error = Database.text(note, "index_error");
+        try {
+          for (var child :
+              db.app()
+                  .queryForList(
+                      "SELECT id,context_text FROM note_chunks WHERE note_id=? AND revision=? AND embedding IS NULL ORDER BY ordinal LIMIT 16",
+                      id,
+                      revision)) {
+            if (!available(Database.text(child, "id"))) break;
+            byte[] vector =
+                TextIndex.encode(
+                    embedding.embed("note-" + id, Database.text(child, "context_text")));
+            int updated =
+                db.app()
+                    .update(
+                        "UPDATE note_chunks SET embedding=? WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM notes WHERE id=? AND revision=? AND indexed_revision=revision AND knowledge=1 AND deleted=0 AND index_fingerprint=?)",
+                        vector,
+                        child.get("id"),
+                        revision,
+                        id,
+                        revision,
+                        pending);
+            if (updated == 0) break;
+          }
+          db.app()
+              .update(
+                  "UPDATE notes SET index_error='',index_fingerprint=CASE WHEN EXISTS(SELECT 1 FROM note_chunks WHERE note_id=? AND embedding IS NULL) THEN ? ELSE ? END WHERE id=? AND revision=? AND indexed_revision=revision AND index_fingerprint=? AND knowledge=1 AND deleted=0",
+                  id,
+                  pending,
+                  fingerprint(),
+                  id,
+                  revision,
+                  pending);
+        } catch (RuntimeException ex) {
+          String code = ex instanceof ApiException api ? api.code() : "INDEX_FAILED";
+          int attempt = error.isBlank() ? 0 : error.charAt(6) - '0';
+          if (attempt < 3 && code.matches("EMBEDDING_(UNAVAILABLE|HTTP_(429|5[0-9]{2}))")) {
+            long retryAt = java.time.Instant.now().getEpochSecond() + (30L << attempt);
+            code = "RETRY:" + (attempt + 1) + ":" + retryAt + ":" + code;
+          }
+          db.app()
+              .update(
+                  "UPDATE notes SET index_error=? WHERE id=? AND revision=? AND indexed_revision=revision AND index_fingerprint=? AND knowledge=1 AND deleted=0",
+                  code,
+                  id,
+                  revision,
+                  pending);
+        }
       }
     }
   }
@@ -143,7 +227,7 @@ public class NoteIndex {
   public boolean available(String chunk) {
     return db.app()
             .queryForObject(
-                "SELECT COUNT(*) FROM note_chunks c JOIN notes n ON n.id=c.note_id WHERE c.id=? AND n.knowledge=1 AND n.deleted=0",
+                "SELECT COUNT(*) FROM note_chunks c JOIN notes n ON n.id=c.note_id WHERE c.id=? AND n.knowledge=1 AND n.deleted=0 AND c.revision=n.revision",
                 Integer.class,
                 chunk)
         > 0;
@@ -164,7 +248,7 @@ public class NoteIndex {
     var rows =
         db.app()
             .queryForList(
-                "SELECT c.*,n.title,p.heading_path,p.content AS parent_content,b.name AS notebook,s.name AS section FROM note_chunks c JOIN notes n ON n.id=c.note_id LEFT JOIN note_chunk_parents p ON p.id=c.parent_id JOIN note_sections s ON s.id=n.section_id JOIN notebooks b ON b.id=s.notebook_id WHERE n.knowledge=1 AND n.deleted=0");
+                "SELECT c.*,n.title,p.heading_path,p.content AS parent_content,b.name AS notebook,s.name AS section FROM note_chunks c JOIN notes n ON n.id=c.note_id LEFT JOIN note_chunk_parents p ON p.id=c.parent_id JOIN note_sections s ON s.id=n.section_id JOIN notebooks b ON b.id=s.notebook_id WHERE n.knowledge=1 AND n.deleted=0 AND c.revision=n.revision");
     var byId = new HashMap<String, Map<String, Object>>();
     rows.forEach(r -> byId.put(Database.text(r, "id"), r));
     var lexicalIds = new ArrayList<String>();
@@ -175,7 +259,7 @@ public class NoteIndex {
       var matches =
           db.app()
               .queryForList(
-                  "SELECT f.chunk_id FROM notes_fts f JOIN note_chunks c ON c.id=f.chunk_id JOIN notes n ON n.id=c.note_id WHERE notes_fts MATCH ? AND n.knowledge=1 AND n.deleted=0 ORDER BY bm25(notes_fts),n.id,c.ordinal LIMIT 40",
+                  "SELECT f.chunk_id FROM notes_fts f JOIN note_chunks c ON c.id=f.chunk_id JOIN notes n ON n.id=c.note_id WHERE notes_fts MATCH ? AND n.knowledge=1 AND n.deleted=0 AND c.revision=n.revision ORDER BY bm25(notes_fts),n.id,c.ordinal LIMIT 40",
                   query);
       for (var match : matches) {
         String id = Database.text(match, "chunk_id");

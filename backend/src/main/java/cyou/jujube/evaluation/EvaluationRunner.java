@@ -31,8 +31,9 @@ public final class EvaluationRunner {
             "UPDATE notes SET indexed_revision=0,index_error='' WHERE knowledge=1 AND deleted=0");
     while (db.app()
             .queryForObject(
-                "SELECT COUNT(*) FROM notes WHERE knowledge=1 AND deleted=0 AND revision!=indexed_revision",
-                Integer.class)
+                "SELECT COUNT(*) FROM notes WHERE knowledge=1 AND deleted=0 AND (revision!=indexed_revision OR index_fingerprint!=?)",
+                Integer.class,
+                index.fingerprint())
         > 0) {
       index.tick();
       if (db.app()

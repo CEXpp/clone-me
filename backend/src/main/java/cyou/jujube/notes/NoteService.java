@@ -44,7 +44,7 @@ public class NoteService {
         "notes",
         db.app()
             .queryForList(
-                "SELECT id,section_id,title,revision,knowledge,favorite,deleted,indexed_revision,index_error,updated_at,substr(plain_text,1,100) AS excerpt FROM notes WHERE instr(lower(title||char(10)||plain_text),lower(?))>0 ORDER BY updated_at DESC",
+                "SELECT id,section_id,title,revision,knowledge,favorite,deleted,indexed_revision,index_fingerprint,index_error,updated_at,substr(plain_text,1,100) AS excerpt FROM notes WHERE instr(lower(title||char(10)||plain_text),lower(?))>0 ORDER BY updated_at DESC",
                 query));
   }
 
