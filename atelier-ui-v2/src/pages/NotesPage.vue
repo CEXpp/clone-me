@@ -17,6 +17,14 @@ import Highlight from "@tiptap/extension-highlight";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import type { JSONContent } from "@tiptap/core";
+import {
+  latestDraft,
+  clearDraft,
+  newDraft,
+  storeDraft,
+  emergencyDraft,
+  type Draft,
+} from "../noteDrafts";
 import { api, ApiError } from "../api";
 import { authNavigation } from "../auth";
 
@@ -50,6 +58,7 @@ interface Asset {
 interface Note extends Summary {
   body: JSONContent;
   assets: Asset[];
+  plain_text: string;
 }
 
 interface Library {
@@ -97,7 +106,13 @@ const results = ref<
 let timer: ReturnType<typeof setTimeout> | undefined;
 let poll: ReturnType<typeof setInterval> | undefined;
 let saving: Promise<void> | undefined;
-let reloadSequence = 0;
+let catalogRequest: AbortController | undefined;
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+let draftTimer: ReturnType<typeof setTimeout> | undefined;
+let changeNumber = 0;
+let lastDraft: Draft | undefined;
+let restored: Draft | undefined;
+const staleText = ref("");
 let openSequence = 0;
 let loading = false;
 
@@ -137,7 +152,11 @@ const editor = useEditor({
   onUpdate: changed,
 });
 
-watch(query, () => void reload().catch(fail));
+watch(query, () => {
+  catalogRequest?.abort();
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => void reload().catch(fail), 250);
+});
 
 const listed = computed(() =>
   library.value.notes.filter((n) => {
@@ -162,33 +181,64 @@ function hasPendingSync() {
 }
 
 async function reload() {
-  const sequence = ++reloadSequence;
-  const loaded = await api<Library>(
-    "/api/admin/notes?query=" + encodeURIComponent(query.value),
-  );
-  if (sequence === reloadSequence) library.value = loaded;
+  catalogRequest?.abort();
+  const request = (catalogRequest = new AbortController());
+  try {
+    const loaded = await api<Library>(
+      "/api/admin/notes?query=" + encodeURIComponent(query.value),
+      "GET",
+      undefined,
+      request.signal,
+    );
+    if (!request.signal.aborted) library.value = loaded;
+  } catch (e) {
+    if (!request.signal.aborted) throw e;
+  }
 }
 
-function draftKey(id: string) {
-  return "note-draft:" + id;
+function updateCatalog(saved: Note) {
+  if (query.value) {
+    void reload().catch(fail);
+    return;
+  }
+  catalogRequest?.abort();
+  const { body, assets, plain_text, ...summary } = saved;
+  library.value.notes = [
+    { ...summary, excerpt: plain_text.slice(0, 100) },
+    ...library.value.notes.filter((n) => n.id !== saved.id),
+  ];
+}
+
+function flushDraft(closing = false) {
+  clearTimeout(draftTimer);
+  if (!dirty.value || !current.value) return;
+  const note = current.value;
+  lastDraft = newDraft(
+    note.id,
+    note.revision,
+    note.title,
+    editor.value?.getJSON(),
+  );
+  const failed = () => {
+    error.value = "本机草稿暂存不可用，请保留本页并复制未保存内容。";
+  };
+  if (closing) {
+    try {
+      emergencyDraft(lastDraft);
+    } catch {
+      failed();
+    }
+  }
+  void storeDraft(lastDraft).catch(failed);
 }
 
 function changed() {
   if (loading || !current.value) return;
+  changeNumber++;
   dirty.value = true;
   status.value = "尚未保存";
-  try {
-    localStorage.setItem(
-      draftKey(current.value.id),
-      JSON.stringify({
-        revision: current.value.revision,
-        title: current.value.title,
-        body: editor.value?.getJSON(),
-      }),
-    );
-  } catch {
-    error.value = "本机草稿暂存不可用";
-  }
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => flushDraft(), 300);
   clearTimeout(timer);
   timer = setTimeout(() => void save().catch(fail), 1200);
 }
@@ -215,7 +265,7 @@ async function save() {
     favorite: !!note.favorite,
     deleted: !!note.deleted,
   };
-  const snapshot = JSON.stringify(payload);
+  const version = changeNumber;
   status.value = "保存中…";
   saving = (async () => {
     const saved = await api<Note>(
@@ -225,27 +275,26 @@ async function save() {
     );
     note.revision = saved.revision;
     note.updated_at = saved.updated_at;
-    dirty.value =
-      JSON.stringify({
-        ...payload,
-        title: note.title,
-        body: editor.value?.getJSON(),
-        knowledge: !!note.knowledge,
-        favorite: !!note.favorite,
-        deleted: !!note.deleted,
-        sectionId: note.section_id,
-      }) !== snapshot;
+    dirty.value = version !== changeNumber;
+    updateCatalog(saved);
     if (!dirty.value) {
-      localStorage.removeItem(draftKey(note.id));
+      clearTimeout(draftTimer);
+      if (lastDraft?.id === note.id) void clearDraft(lastDraft);
+      if (restored?.id === note.id) void clearDraft(restored);
+      restored = lastDraft = undefined;
       staleDraftNoteId.value = "";
+      staleText.value = "";
+    } else {
+      // 存盘过程中继续输入，草稿基准随刚确认的服务端修订一起前进。
+      flushDraft();
     }
     status.value = dirty.value ? "待保存" : "已保存";
     error.value = "";
-    await reload();
   })();
   try {
     await saving;
   } catch (e) {
+    flushDraft();
     if (e instanceof ApiError && e.code === "NOTE_CONFLICT") {
       staleDraftNoteId.value = note.id;
     }
@@ -259,19 +308,38 @@ async function save() {
 async function discardDraftAndReload() {
   if (!current.value) return;
   const id = current.value.id;
-  localStorage.removeItem(draftKey(id));
+  clearTimeout(timer);
+  clearTimeout(draftTimer);
+  if (lastDraft?.id === id) await clearDraft(lastDraft);
+  if (restored?.id === id) await clearDraft(restored);
+  lastDraft = restored = undefined;
+  staleText.value = "";
   staleDraftNoteId.value = "";
   dirty.value = false;
   error.value = "";
   await open(id);
 }
 
+function draftText(value?: JSONContent): string {
+  return (
+    value?.text ??
+    value?.content?.map(draftText).join(value.type === "doc" ? "\n" : "") ??
+    ""
+  );
+}
+
 async function open(id: string) {
   const sequence = ++openSequence;
   try {
     await save();
-    const note = await api<Note>("/api/admin/notes/" + id);
-    if (sequence !== openSequence) return;
+    const previous = changeNumber;
+    const [note, draft] = await Promise.all([
+      api<Note>("/api/admin/notes/" + id),
+      latestDraft(id),
+    ]);
+    if (sequence !== openSequence || previous !== changeNumber) return;
+    restored = lastDraft = undefined;
+    staleText.value = "";
     loading = true;
     try {
       current.value = note;
@@ -288,31 +356,26 @@ async function open(id: string) {
       status.value = "已保存";
       showHistory.value = false;
 
-      const draft = localStorage.getItem(draftKey(id));
       if (draft) {
-        try {
-          const value = JSON.parse(draft) as {
-            revision?: number;
-            title?: string;
-            body?: JSONContent;
-          };
-          if (value.revision !== note.revision) {
-            staleDraftNoteId.value = id;
-            error.value = `本地草稿基于旧修订 ${value.revision ?? "?"}，服务端已为修订 ${note.revision}。`;
-          } else if (
-            window.confirm("发现本机未保存草稿，要恢复到编辑器中吗？")
-          ) {
-            if (typeof value.title === "string") note.title = value.title;
-            if (value.body) {
-              editor.value?.commands.setContent(value.body, {
-                emitUpdate: false,
-              });
-            }
-            dirty.value = true;
-            status.value = "已恢复草稿";
-          }
-        } catch {
-          localStorage.removeItem(draftKey(id));
+        if (draft.revision !== note.revision) {
+          staleDraftNoteId.value = id;
+          restored = draft;
+          staleText.value = draft.title + "\n" + draftText(draft.body);
+          error.value =
+            "本机草稿基于修订 " +
+            draft.revision +
+            "，当前修订为 " +
+            note.revision +
+            "。请对照草稿后再编辑。";
+        } else if (window.confirm("发现本机未保存草稿，要恢复到编辑器中吗？")) {
+          restored = draft;
+          if (typeof draft.title === "string") note.title = draft.title;
+          if (draft.body)
+            editor.value?.commands.setContent(draft.body, {
+              emitUpdate: false,
+            });
+          dirty.value = true;
+          status.value = "已恢复草稿";
         }
       }
     } finally {
@@ -547,18 +610,21 @@ function closeMenus(event: KeyboardEvent) {
 
 function beforeUnload(e: BeforeUnloadEvent) {
   if (dirty.value) {
+    flushDraft(true);
     e.preventDefault();
     e.returnValue = "";
   }
 }
 
 function onVisibilityChange() {
+  if (document.hidden) flushDraft();
   if (!document.hidden && hasPendingSync()) {
     void reload().catch(fail);
   }
 }
 
 onBeforeRouteLeave(async () => {
+  flushDraft();
   if (authNavigation.expired) return true;
   try {
     await save();
@@ -592,6 +658,10 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  flushDraft();
+  clearTimeout(searchTimer);
+  catalogRequest?.abort();
+  openSequence++;
   clearTimeout(timer);
   clearInterval(poll);
   window.removeEventListener("beforeunload", beforeUnload);
@@ -801,6 +871,15 @@ onBeforeUnmount(() => {
 
     <div v-if="error" class="note-error" role="alert">
       <span>{{ error }}</span>
+      <details v-if="staleText">
+        <summary>查看本机旧草稿</summary>
+        <textarea
+          readonly
+          aria-label="本机旧草稿"
+          :value="staleText"
+          rows="6"
+        ></textarea>
+      </details>
       <button v-if="dirty && current" type="button" @click="save().catch(fail)">
         重试
       </button>
