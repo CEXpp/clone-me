@@ -53,6 +53,20 @@ server {
         limit_req_status 429;
         proxy_pass http://app:8080;
     }
+    location ~ "^/api/admin/notes/[a-f0-9-]{36}/assets$" {
+        add_header Cache-Control "no-store" always;
+        client_max_body_size 12m;
+        limit_req zone=clone_api burst=10 nodelay;
+        limit_req_status 429;
+        proxy_pass http://app:8080;
+    }
+    location ~ "^/api/admin/notes/[a-f0-9-]{36}$" {
+        add_header Cache-Control "no-store" always;
+        client_max_body_size 4m;
+        limit_req zone=clone_api burst=10 nodelay;
+        limit_req_status 429;
+        proxy_pass http://app:8080;
+    }
     location /api/ {
         limit_req zone=clone_api burst=10 nodelay;
         limit_req_status 429;

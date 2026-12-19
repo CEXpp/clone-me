@@ -168,6 +168,15 @@ export async function api<T = unknown>(
     if (response.status === 403 && failure.code === "ACCESS_DENIED") {
       resetCsrf();
     }
+    if (response.status === 413 && typeof failure.message !== "string") {
+      throw new ApiError(
+        413,
+        "PAYLOAD_TOO_LARGE",
+        path.endsWith("/assets") || path.endsWith("/import")
+          ? "上传内容过大，请将文件缩小到 10 MiB 以内，并检查网关上传限制。"
+          : "请求内容超过网关限制，请缩短正文或拆分后再保存。",
+      );
+    }
     throw new ApiError(
       response.status,
       typeof failure.code === "string" ? failure.code : "REQUEST_FAILED",

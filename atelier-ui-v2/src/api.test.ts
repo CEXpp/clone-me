@@ -24,6 +24,29 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("请求安全与防止重复计费", () => {
+  it("网关 413 HTML 响应按文件和长文分别提示，保留服务端具体错误", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response("<html/>", { status: 413 }))
+        .mockResolvedValueOnce(new Response(null, { status: 413 }))
+        .mockResolvedValueOnce(
+          json({ code: "LIMIT", message: "具体限制" }, 413),
+        ),
+    );
+    await expect(api("/api/admin/notes/test/assets")).rejects.toMatchObject({
+      code: "PAYLOAD_TOO_LARGE",
+      message: expect.stringContaining("10 MiB"),
+    });
+    await expect(api("/api/admin/notes/test")).rejects.toMatchObject({
+      message: expect.stringContaining("正文"),
+    });
+    await expect(api("/api/admin/notes/test")).rejects.toMatchObject({
+      code: "LIMIT",
+      message: "具体限制",
+    });
+  });
   it("无效安全令牌阻止写请求，而不是发送缺少防伪头的请求", async () => {
     const fetch = vi
       .fn()
