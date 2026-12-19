@@ -5,37 +5,84 @@ import java.util.*;
 import java.util.stream.Collectors;
 import tools.jackson.databind.JsonNode;
 
-/** 确定性结构与引用校验；语义是否受支持仍必须独立调用核验。 */
+/** 正文必须由逐段声明组成。核验器只拿到被引用的证据，返回的摘录必须能在对应父块原文中定位。 */
 public final class AnswerValidator {
   private AnswerValidator() {}
 
-  public static Set<String> citations(JsonNode draft, List<Passage> evidence) {
-    // 空集合统一表示结构校验未通过；不是“可以展示但不附来源”。上层会拦下这份草稿。
-    String answer = draft.path("answer").asText();
-    var ids = draft.path("evidenceIds");
-    if (!draft.path("answer").isTextual()
-        || answer.isBlank()
-        || answer.length() > 5000
-        || !ids.isArray()
-        || ids.isEmpty()) return Set.of();
-    Set<String> allowed = evidence.stream().map(Passage::id).collect(Collectors.toSet());
-    Set<String> cited = new LinkedHashSet<>();
-    for (var id : ids) {
-      if (!id.isTextual() || !allowed.contains(id.asText())) return Set.of();
-      cited.add(id.asText());
-    }
+  public record Claim(int index, String text, Set<String> evidenceIds) {}
+
+  public record Anchor(String claim, int start, int end) {}
+
+  public static List<Claim> claims(JsonNode draft, List<Passage> evidence) {
+    if (!draft.path("answer").isTextual() || !draft.path("insufficient").isBoolean())
+      return List.of();
+    String answer = draft.path("answer").asText().strip();
+    if (answer.isEmpty() || answer.length() > 5000) return List.of();
+    var allowed = evidence.stream().map(Passage::id).collect(Collectors.toSet());
+    var cited = ids(draft.path("evidenceIds"), allowed);
     var claims = draft.path("claims");
-    // evidenceIds 是整份答案的引用，claims 是模型列出的具体陈述及其引用。
-    // 这里只能检查编号关系；是否漏列事实、是否夸大经历，仍交给后续独立语义核验。
-    if (!claims.isArray() || claims.isEmpty()) return Set.of();
+    if (cited.isEmpty() || !claims.isArray() || claims.isEmpty() || claims.size() > 12)
+      return List.of();
+    var used = new HashSet<String>();
+    var result = new ArrayList<Claim>();
+    String rest = answer;
     for (var claim : claims) {
-      var refs = claim.path("evidenceIds");
+      var refs = ids(claim.path("evidenceIds"), cited);
+      String text = claim.path("text").asText("").strip();
       if (!claim.path("text").isTextual()
-          || claim.path("text").asText().isBlank()
-          || !refs.isArray()
-          || refs.isEmpty()) return Set.of();
-      for (var ref : refs) if (!ref.isTextual() || !cited.contains(ref.asText())) return Set.of();
+          || text.isEmpty()
+          || refs.isEmpty()
+          || !rest.startsWith(text)) return List.of();
+      rest = rest.substring(text.length()).stripLeading();
+      result.add(new Claim(result.size(), text, refs));
+      used.addAll(refs);
     }
-    return Collections.unmodifiableSet(cited);
+    return rest.isEmpty() && used.equals(cited) ? List.copyOf(result) : List.of();
+  }
+
+  private static Set<String> ids(JsonNode values, Set<String> allowed) {
+    if (!values.isArray()) return Set.of();
+    var ids = new LinkedHashSet<String>();
+    for (var value : values)
+      if (!value.isTextual() || !allowed.contains(value.asText()) || !ids.add(value.asText()))
+        return Set.of();
+    return Collections.unmodifiableSet(ids);
+  }
+
+  public static Map<String, List<Anchor>> anchors(
+      JsonNode checked, List<Claim> claims, List<Passage> cited) {
+    var checks = checked.path("checks");
+    if (!checks.isArray() || checks.size() != claims.size()) return Map.of();
+    Map<String, String> documents =
+        cited.stream().collect(Collectors.toMap(Passage::id, Passage::content));
+    var result = new LinkedHashMap<String, List<Anchor>>();
+    for (var claim : claims) {
+      var check = checks.get(claim.index());
+      var index = check.path("index");
+      if (!index.isIntegralNumber()
+          || !index.canConvertToInt()
+          || index.asInt() != claim.index()
+          || !check.path("supported").isBoolean()
+          || !check.path("supported").asBoolean()
+          || !check.path("quotes").isArray()) return Map.of();
+      var missing = new HashSet<>(claim.evidenceIds());
+      for (var item : check.path("quotes")) {
+        String id = item.path("id").asText("");
+        String quote = item.path("quote").asText("").strip();
+        if (!item.path("id").isTextual()
+            || !item.path("quote").isTextual()
+            || !missing.remove(id)
+            || quote.isEmpty()
+            || quote.length() > 240
+            || !documents.containsKey(id)) return Map.of();
+        int start = documents.get(id).indexOf(quote);
+        if (start < 0) return Map.of();
+        result
+            .computeIfAbsent(id, k -> new ArrayList<>())
+            .add(new Anchor(claim.text(), start, start + quote.length()));
+      }
+      if (!missing.isEmpty()) return Map.of();
+    }
+    return result;
   }
 }

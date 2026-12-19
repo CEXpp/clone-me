@@ -7,6 +7,7 @@ import { lqipStyle } from "../lqip";
 import { scheduleAtelierPrefetch } from "../prefetch";
 import { date, profile } from "../shared";
 import { useVisitorChat } from "../composables/useVisitorChat";
+import { api } from "../api";
 import type { Message } from "../types";
 import BotanicalSprig from "../components/BotanicalSprig.vue";
 import Challenge from "../components/Challenge.vue";
@@ -41,6 +42,31 @@ const {
 } = useVisitorChat();
 
 const inspectedMessage = ref<Message | null>(null);
+type Excerpt = { claim: string; quote: string };
+const excerpts = ref<Record<string, Excerpt[]>>({});
+let inspection = 0;
+function inspect(message: Message | null) {
+  const version = ++inspection;
+  inspectedMessage.value = message;
+  excerpts.value = {};
+  const request = message?.requestId;
+  for (const source of message?.sources ?? []) {
+    if (!request) {
+      excerpts.value[source.id] = [];
+      continue;
+    }
+    void api<Excerpt[]>(
+      "/api/public/excerpts/" +
+        encodeURIComponent(request) +
+        "/" +
+        encodeURIComponent(source.id),
+    )
+      .catch(() => [])
+      .then((rows) => {
+        if (version === inspection) excerpts.value[source.id] = rows;
+      });
+  }
+}
 const promptMenu = ref<HTMLDetailsElement>();
 const ambienceImgEl = ref<HTMLImageElement>();
 const showLeftTree = useMediaQuery("(min-width: 1024px)", true);
@@ -211,7 +237,7 @@ onMounted(() => {
                 v-if="message.sources?.length"
                 type="button"
                 class="tag tag-ok cursor-pointer"
-                @click="inspectedMessage = message"
+                @click="inspect(message)"
               >
                 标本依据 · {{ message.sources.length }}
               </button>
@@ -313,7 +339,7 @@ onMounted(() => {
     <Drawer
       :open="!!inspectedMessage"
       title="馆藏标本依据"
-      @close="inspectedMessage = null"
+      @close="inspect(null)"
     >
       <template v-if="inspectedMessage">
         <div v-if="inspectedMessage.sources?.length" class="space-y-3">
@@ -338,6 +364,24 @@ onMounted(() => {
               {{ s.title }}
             </h3>
             <p class="mono-label mt-1.5 break-all">出处 · {{ s.location }}</p>
+            <p v-if="!excerpts[s.id]" role="status" class="text-sm mt-3">
+              正在读取原文…
+            </p>
+            <p v-else-if="!excerpts[s.id]?.length" class="text-sm mt-3">
+              暂无可用摘录，笔记可能已更新或停止共享。
+            </p>
+            <div
+              v-for="(row, n) in excerpts[s.id]"
+              :key="n"
+              class="mt-3 text-sm break-words"
+            >
+              <p>{{ row.claim }}</p>
+              <blockquote
+                class="mt-2 border-l-2 border-[var(--accent)] pl-3 whitespace-pre-wrap"
+              >
+                原文 · {{ row.quote }}
+              </blockquote>
+            </div>
           </article>
         </div>
         <p v-if="inspectedMessage.requestId" class="mono-label break-all pt-2">
