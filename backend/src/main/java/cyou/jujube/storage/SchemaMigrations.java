@@ -12,7 +12,7 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 
 /** 每个库分别记录迁移版本和校验和；拒绝被修改的已执行脚本和未来版本，不做自动降级。 */
 public final class SchemaMigrations {
-  public static final int VERSION = 5;
+  public static final int VERSION = 6;
 
   private SchemaMigrations() {}
 
@@ -51,8 +51,14 @@ public final class SchemaMigrations {
           }
           if (applied.keySet().stream().anyMatch(v -> v > applied.size()))
             throw new IllegalStateException("Database migration history has a gap");
-          ScriptUtils.executeSqlScript(
-              connection, new EncodedResource(resource, StandardCharsets.UTF_8));
+          // 带触发器的迁移显式分隔整条 SQL，保留 BEGIN/END 之间的分号。
+          if (script.contains("\n-- @statement\n")) {
+            try (var statement = connection.createStatement()) {
+              for (String sql : script.split("\n-- @statement\n")) statement.execute(sql.strip());
+            }
+          } else
+            ScriptUtils.executeSqlScript(
+                connection, new EncodedResource(resource, StandardCharsets.UTF_8));
           if (version == 1) adoptLegacy(connection, database);
           try (var insert =
               connection.prepareStatement(

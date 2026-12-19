@@ -77,6 +77,44 @@ class NotesTest {
         deleted);
   }
 
+  private int catalogSize(String query) {
+    return ((List<?>) ((Map<?, ?>) notes.library(query)).get("notes")).size();
+  }
+
+  @Test
+  void existingPrivateNotesAreBackfilledOnce() throws Exception {
+    for (String action : List.of("insert", "update", "delete"))
+      db.app().execute("DROP TRIGGER admin_notes_" + action);
+    db.app().execute("DROP TABLE admin_notes_fts");
+    db.app().execute("DROP TABLE admin_note_keys");
+    db.app().update("DELETE FROM schema_migrations WHERE version=6");
+    String id = create().get("id").toString();
+    notes.save(id, edit(1, false, false, "迁移前的私密正文"));
+    for (int i = 0; i < 2; i++)
+      cyou.jujube.storage.SchemaMigrations.migrate(db.app().getDataSource(), "app");
+    assertEquals(1, catalogSize("迁移前"));
+    assertEquals(1, db.app().queryForObject("SELECT COUNT(*) FROM admin_note_keys", Integer.class));
+    assertTrue(index.search("private", "迁移前").passages().isEmpty());
+  }
+
+  @Test
+  void privateCatalogMatchesLiteralSubstringsAndStaysOutOfRag() {
+    String id = create().get("id").toString();
+    notes.save(id, edit(1, false, false, "专属中文关键词 Alpha \"OR\" 索引𠮷"));
+    for (String q : List.of("", "词", "中文", "专属中文关键词", "alpha", "\"OR\"", "索引𠮷", "Java 笔记"))
+      assertEquals(1, catalogSize(q), q);
+    assertEquals(0, catalogSize("不存在"));
+    index.tick();
+    assertTrue(index.search("private", "专属中文关键词").passages().isEmpty());
+    notes.save(id, edit(2, false, false, "替换新内容"));
+    assertEquals(0, catalogSize("专属中文关键词"));
+    assertEquals(1, catalogSize("替换新内容"));
+    db.app().update("DELETE FROM note_history WHERE note_id=?", id);
+    db.app().update("DELETE FROM notes WHERE id=?", id);
+    assertEquals(0, catalogSize("替换新内容"));
+    assertEquals(0, db.app().queryForObject("SELECT COUNT(*) FROM admin_note_keys", Integer.class));
+  }
+
   @Test
   void savesHistoryAndRejectsStaleWrites() {
     String id = create().get("id").toString();
