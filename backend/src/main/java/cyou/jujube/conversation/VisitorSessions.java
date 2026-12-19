@@ -177,6 +177,35 @@ public class VisitorSessions {
         });
   }
 
+  /** 旧会话只有标题，不会退回到按任意片段 ID 读取整段原文。 */
+  public List<Map<String, String>> excerpts(String token, String requestId, String id) {
+    var session = require(token);
+    var row =
+        Database.required(
+            db.sessions(),
+            "SELECT response_json FROM chat_requests WHERE session_id=? AND request_id=? AND status='COMPLETED'",
+            session.get("id"),
+            requestId);
+    var answer =
+        cyou.jujube.common.Json.decode(
+            Database.text(row, "response_json"), ChatService.Answer.class);
+    var source =
+        answer.sources().stream()
+            .filter(s -> id.equals(s.id()))
+            .findFirst()
+            .orElseThrow(ApiException::missing);
+    if (source.anchors() == null || source.anchors().isEmpty()) throw ApiException.missing();
+    var current =
+        Database.required(
+            db.app(),
+            "SELECT COALESCE(p.content,c.content) AS original FROM note_chunks c JOIN notes n ON n.id=c.note_id LEFT JOIN note_chunk_parents p ON p.id=c.parent_id WHERE c.id=? AND c.revision=n.revision AND n.knowledge=1 AND n.deleted=0",
+            id);
+    String original = Database.text(current, "original");
+    return source.anchors().stream()
+        .map(a -> Map.of("claim", a.claim(), "quote", original.substring(a.start(), a.end())))
+        .toList();
+  }
+
   public ChatService.Answer result(String token, String requestKey) {
     var session = require(token);
     var row =

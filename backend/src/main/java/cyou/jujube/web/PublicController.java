@@ -156,6 +156,12 @@ public class PublicController {
     return result;
   }
 
+  @GetMapping("/api/public/excerpts/{requestId}/{id}")
+  Object excerpts(
+      @PathVariable String requestId, @PathVariable String id, HttpServletRequest request) {
+    return sessions.excerpts(token(request), requestId, id);
+  }
+
   @GetMapping("/api/public/requests/{key}")
   ChatService.Answer result(@PathVariable String key, HttpServletRequest request) {
     // 断网后用 GET 查询已保存的结果，不再发起模型生成；仍需当前访客 Cookie 校验归属。

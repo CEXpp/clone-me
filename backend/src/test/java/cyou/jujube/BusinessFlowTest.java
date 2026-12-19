@@ -229,6 +229,15 @@ class BusinessFlowTest {
     assertEquals("ANSWERED", answer.status());
     assertEquals(record, answer.sources().getFirst().id());
     assertEquals(1, generation.checks.get());
+    assertEquals(
+        answer.answer(),
+        sessions.excerpts(alice.token(), "test-flow", record).getFirst().get("quote"));
+    assertThrows(ApiException.class, () -> sessions.excerpts(bob.token(), "test-flow", record));
+    db.app()
+        .update(
+            "UPDATE notes SET knowledge=0 WHERE id=(SELECT note_id FROM note_chunks WHERE id=?)",
+            record);
+    assertThrows(ApiException.class, () -> sessions.excerpts(alice.token(), "test-flow", record));
     assertEquals(2, sessions.history(alice.token()).size());
     assertEquals("ANSWERED", sessions.history(alice.token()).getLast().get("status"));
     assertEquals("test-flow", sessions.history(alice.token()).getLast().get("requestId"));
@@ -775,7 +784,25 @@ class BusinessFlowTest {
       calls.incrementAndGet();
       if (stage.equals("ANSWER_CHECK")) {
         checks.incrementAndGet();
-        return Json.write(Map.of("supported", !reject));
+        var cited = Json.read(input).path("evidence");
+        assertEquals(1, cited.size());
+        var item = cited.get(0);
+        return Json.write(
+            Map.of(
+                "checks",
+                List.of(
+                    Map.of(
+                        "index",
+                        0,
+                        "supported",
+                        !reject,
+                        "quotes",
+                        List.of(
+                            Map.of(
+                                "id",
+                                item.path("id").asText(),
+                                "quote",
+                                item.path("content").asText()))))));
       }
       var evidence = Json.read(input).path("evidence");
       String ref = invalidCitation ? "not-a-real-source" : evidence.get(0).path("id").asText();
