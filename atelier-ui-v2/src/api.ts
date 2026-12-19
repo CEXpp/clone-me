@@ -43,7 +43,9 @@ async function timedFetch(
   try {
     const response = await fetch(path, {
       ...options,
-      signal: controller.signal,
+      signal: options.signal
+        ? AbortSignal.any([controller.signal, options.signal])
+        : controller.signal,
     });
     debugFlow("HTTP", "收到响应头", {
       localId,
@@ -119,6 +121,7 @@ export async function api<T = unknown>(
   path: string,
   method = "GET",
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const headers = new Headers();
   const write = !["GET", "HEAD"].includes(method);
@@ -133,6 +136,7 @@ export async function api<T = unknown>(
   let response: Response;
   try {
     response = await timedFetch(path, {
+      signal,
       method,
       headers,
       credentials: "same-origin",
