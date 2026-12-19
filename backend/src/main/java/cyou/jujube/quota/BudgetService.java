@@ -61,7 +61,7 @@ public class BudgetService {
         "BUDGET", "开始预留预算，金额单位为微元；一元等于一百万微元", Map.of("stage", stage, "maximumMicros", maximum));
     if (maximum < 0) throw new IllegalArgumentException("Negative reservation");
     if (maximum > 0 && !Boolean.parseBoolean(db.setting("ai.paid-enabled", "true")))
-      throw ApiException.unavailable("PAID_CALLS_PAUSED", "管理员暂时暂停了 AI 付费调用，可以继续浏览个人介绍");
+      throw ApiException.unavailable("PAID_CALLS_PAUSED", "管理员暂时暂停了 AI 付费调用");
     String id = UUID.randomUUID().toString(),
         day = LocalDate.now(clock.withZone(ZoneId.of("Asia/Shanghai"))).toString();
     return db.transaction(
@@ -93,7 +93,7 @@ public class BudgetService {
                 "budget:" + day,
                 "DAILY_BUDGET",
                 "每日模型预算已触及上限",
-                "新的付费调用已暂停，个人介绍和项目浏览继续服务。",
+                "新的付费调用已暂停。",
                 clock.millis());
             return null;
           }
@@ -115,8 +115,7 @@ public class BudgetService {
       String requestId, String stage, String provider, String model, long maximum) {
     Reservation result = reserve(requestId, stage, provider, model, maximum);
     FlowLog.step("BUDGET", "预算预留检查完成", Map.of("allowed", result != null));
-    if (result == null)
-      throw new ApiException(429, "DAILY_BUDGET_REACHED", "今天的 AI 问答额度暂时用尽，可以继续浏览项目介绍");
+    if (result == null) throw new ApiException(429, "DAILY_BUDGET_REACHED", "今天的 AI 问答额度暂时用尽");
     return result;
   }
 

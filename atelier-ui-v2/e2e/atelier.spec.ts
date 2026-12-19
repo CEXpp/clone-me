@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
-test("暗曜刺绣序章、丝穗画布、花卉抽屉、双人藏卷与午夜对谈", async ({
+test("暗曜刺绣序章、丝穗画布、花卉抽屉、双人藏卷与笔记问答", async ({
   page,
 }) => {
   const cspErrors: string[] = [];
@@ -48,38 +48,40 @@ test("暗曜刺绣序章、丝穗画布、花卉抽屉、双人藏卷与午夜�
   // 4. 通过首屏 Omnibox 直发问题进入 /chat，验证续聊与清除
   await page
     .getByLabel("快速提问", { exact: true })
-    .fill("你有未发布的经历吗？");
+    .fill("共享笔记中有星际旅行的资料吗？");
   await page
     .locator("form.omnibox")
     .getByRole("button", { name: /提问/ })
     .click();
   await expect(page).toHaveURL(/#\/chat/);
+  await expect(page.getByLabel("检索共享笔记", { exact: true })).toBeVisible();
   await expect(
     page.getByText("知识库中没有足够资料回答这个问题。", { exact: true }),
   ).toBeVisible();
 
   await page.reload();
   await expect(
-    page.getByText("你有未发布的经历吗？", { exact: true }),
+    page.getByText("共享笔记中有星际旅行的资料吗？", { exact: true }),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "新开对谈" }).click();
+  await page.getByRole("button", { name: "新开问答" }).click();
   const confirmDialog = page.getByRole("dialog");
   await confirmDialog.getByRole("button", { name: "确认清除" }).click();
   await expect(
-    page.getByText("你有未发布的经历吗？", { exact: true }),
+    page.getByText("共享笔记中有星际旅行的资料吗？", { exact: true }),
   ).toHaveCount(0);
 
-  // 验证从午夜对谈可返回序章并通过顶部纯中文导航切换
+  // 验证从笔记问答可返回序章并通过顶部纯中文导航切换
   await page.getByRole("link", { name: "返回首页", exact: true }).click();
   await expect(page).toHaveURL(/#\/$/);
   await expect(page.getByLabel("快速提问", { exact: true })).toBeVisible();
 
   await page
     .getByRole("navigation", { name: "主导航" })
-    .getByRole("link", { name: "对谈", exact: true })
+    .getByRole("link", { name: "问答", exact: true })
     .click();
   await expect(page).toHaveURL(/#\/chat/);
+  await expect(page.getByLabel("检索共享笔记", { exact: true })).toBeVisible();
 
   await page
     .getByRole("navigation", { name: "主导航" })

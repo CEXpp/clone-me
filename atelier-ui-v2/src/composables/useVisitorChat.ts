@@ -2,7 +2,7 @@ import { nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api, ApiError } from "../api";
 import { debugFlow } from "../debug";
-import { loadPublicProfile, notify, errorText } from "../shared";
+import { loadPublicProfile, notify, errorText, profile } from "../shared";
 import type { Message, VisitorSession, Answer } from "../types";
 
 /**
@@ -79,7 +79,13 @@ export function useVisitorChat() {
 
   async function send() {
     const question = input.value.trim();
-    if (!question || question.length > 2000 || busy.value || checking.value)
+    if (
+      profile.value.chatEnabled === false ||
+      !question ||
+      question.length > 2000 ||
+      busy.value ||
+      checking.value
+    )
       return;
     busy.value = true;
     pending.value = question;

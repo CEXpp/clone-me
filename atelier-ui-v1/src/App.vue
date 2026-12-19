@@ -41,7 +41,7 @@ onBeforeUnmount(() => {
 watch(
   () => profile.value.displayName,
   (name) => {
-    document.title = name ? `${name} · PRISM` : "PRISM · 个人数字分身";
+    document.title = name ? `${name} · PRISM` : "PRISM · 共享笔记问答";
   },
   { immediate: true },
 );

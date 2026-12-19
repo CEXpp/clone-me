@@ -151,11 +151,7 @@ onMounted(load);
                   type="button"
                   class="btn"
                   @click="
-                    ask(
-                      '请介绍「' +
-                        proj.name +
-                        '」中你个人负责的部分和技术取舍。',
-                    )
+                    ask('共享笔记中关于「' + proj.name + '」有哪些记录？')
                   "
                 >
                   <span>追问</span>
@@ -193,7 +189,7 @@ onMounted(load);
                 type="button"
                 class="btn"
                 @click="
-                  ask('请介绍你在' + exp.title + '这段经历中负责的工作。')
+                  ask('共享笔记中有哪些与「' + exp.title + '」相关的内容？')
                 "
               >
                 <span>追问</span>
@@ -241,7 +237,7 @@ onMounted(load);
       </template>
 
       <div class="pt-3 border-t border-[var(--border-hair)] flex justify-end">
-        <span class="mono-label">AI 分身 · 仅基于确认资料</span>
+        <span class="mono-label">笔记问答 · 仅检索共享笔记</span>
       </div>
     </div>
   </main>
