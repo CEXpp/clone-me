@@ -10,7 +10,7 @@ import { FOLIO_CHAPTERS, type FolioSection } from "./botanicalData";
 import { HIDDEN_BOUGHS } from "./boughs";
 
 interface NavigatorExtended extends Navigator {
-  connection?: { saveData?: boolean };
+  connection?: { saveData?: boolean; effectiveType?: string };
   deviceMemory?: number;
 }
 
@@ -113,7 +113,6 @@ const inflightImages = new Map<string, Promise<void>>();
 const warmedChunks = new Set<string>();
 let avifSupportPromise: Promise<boolean> | null = null;
 let coreWavePromise: Promise<void> | null = null;
-let heroNavigationAborted = false;
 
 export function isSaveDataEnabled(): boolean {
   try {
@@ -124,12 +123,14 @@ export function isSaveDataEnabled(): boolean {
   }
 }
 
-export function markHeroNavigatedAway() {
-  heroNavigationAborted = true;
-}
-
-export function isHeroNavigatedAway(): boolean {
-  return heroNavigationAborted;
+export function limitedConnection() {
+  return (
+    isSaveDataEnabled() ||
+    (typeof navigator !== "undefined" &&
+      ["slow-2g", "2g", "3g"].includes(
+        (navigator as NavigatorExtended).connection?.effectiveType ?? "",
+      ))
+  );
 }
 
 /**
@@ -291,9 +292,9 @@ export function scheduleAtelierPrefetch(
           "contact",
         ];
 
-        // 一级预热：核心路由异步 chunk + 当前设备 DPR 命中的 4 卷主图 + 对谈主图 + 桌面可见折枝
+        // 窄屏和慢连接只预取问答。其他页面等用户主动触摸、悬停或聚焦。
+        const light = vw < 768 || limitedConnection();
         const tier1: Array<() => Promise<void>> = [
-          () => warmChunk("page:folio", () => import("./pages/FolioPage.vue")),
           () =>
             warmChunk("page:chat", () => import("./pages/DialoguePage.vue")),
         ];
@@ -305,6 +306,14 @@ export function scheduleAtelierPrefetch(
           tier1.push(() => prefetchImage(chatUrl));
         }
 
+        if (light) {
+          await runPool(tier1, 1);
+          resolveCore();
+          return;
+        }
+        tier1.push(() =>
+          warmChunk("page:folio", () => import("./pages/FolioPage.vue")),
+        );
         for (const sec of sections) {
           const url = selectFolioUrl(sec, supportsAvif, vw, dpr);
           if (!excluded.has(url)) {
@@ -332,23 +341,12 @@ export function scheduleAtelierPrefetch(
         await runPool(tier1, 2);
         resolveCore();
 
-        // 二级预热：彩蛋藏卷、抽屉与弹窗 chunk（低优先级空闲补齐）
+        // 桌面端空闲时预取抽屉，彩蛋只随用户意图加载。
         const tier2: Array<() => Promise<void>> = [
           () =>
             warmChunk(
               "cmp:archive",
               () => import("./components/ArchiveSheet.vue"),
-            ),
-          () =>
-            warmChunk(
-              "cmp:easter",
-              () => import("./components/CoupleEasterModal.vue"),
-            ),
-          () =>
-            prefetchImage(
-              supportsAvif
-                ? ATELIER_ASSETS.easterCoupleAvif
-                : ATELIER_ASSETS.easterCoupleWebp,
             ),
         ];
 

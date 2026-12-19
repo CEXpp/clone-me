@@ -9,7 +9,6 @@ import { api } from "./api";
 import { reportPublicVisit } from "./analytics";
 import { adminDestination, authNavigation } from "./auth";
 import { debugFlow } from "./debug";
-import { markHeroNavigatedAway } from "./prefetch";
 import PublicPage from "./pages/PublicPage.vue";
 
 export const authenticated = ref(false);
@@ -52,11 +51,8 @@ export const router = createRouter({
   ],
 });
 
-router.beforeEach(async (to, from) => {
+router.beforeEach(async (to) => {
   debugFlow("ROUTER", "开始路由导航", { path: to.path });
-  if (from.path === "/" && to.path !== "/") {
-    markHeroNavigatedAway();
-  }
   return adminDestination(to.path, async () => {
     try {
       await api("/api/auth/me");

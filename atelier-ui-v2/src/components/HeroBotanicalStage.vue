@@ -24,7 +24,7 @@ import {
 import { useMediaQuery } from "../composables/useMediaQuery";
 import { lqipStyle } from "../lqip";
 import {
-  isHeroNavigatedAway,
+  limitedConnection,
   prefetchRouteIntent,
   scheduleAtelierPrefetch,
 } from "../prefetch";
@@ -172,7 +172,7 @@ function onDocumentPointerDown(event: PointerEvent) {
 }
 
 function allowVideoAfterYield() {
-  if (unmounted || !isDesktop.value || isHeroNavigatedAway()) return;
+  if (unmounted || !isDesktop.value || limitedConnection()) return;
   videoMountAllowed.value = true;
   void nextTick(() => tryPlayVideo());
 }
