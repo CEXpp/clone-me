@@ -361,6 +361,7 @@ public class NoteIndex {
     if (trace != null)
       trace.record("reranked", hits(selected, byId, relevance.isEmpty() ? ranks : relevance));
     var passages = new ArrayList<HybridRetriever.Passage>();
+    var covered = new HashSet<String>();
     var readable = new HashSet<String>();
     if (!selected.isEmpty())
       readable.addAll(
@@ -371,7 +372,6 @@ public class NoteIndex {
                       + ")",
                   String.class,
                   selected.toArray()));
-    var covered = new HashSet<String>();
     for (String id : selected) {
       if (passages.size() >= 8) break;
       if (!readable.contains(id)) continue;
