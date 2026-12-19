@@ -40,8 +40,13 @@ public final class TextIndex {
 
   /** 把词元转成带引号的 OR 查询，避免用户原文被当成 FTS 操作符直接执行。 */
   public static String query(String input) {
-    return tokens(input).stream()
-        .filter(t -> t.length() > 1)
+    var all = tokens(input);
+    boolean singleHan =
+        all.size() == 1
+            && Character.UnicodeScript.of(all.getFirst().codePointAt(0))
+                == Character.UnicodeScript.HAN;
+    return all.stream()
+        .filter(t -> singleHan || t.codePointCount(0, t.length()) > 1)
         .limit(80)
         .map(t -> "\"" + t.replace("\"", "\"\"") + "\"")
         .collect(java.util.stream.Collectors.joining(" OR "));

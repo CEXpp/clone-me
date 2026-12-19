@@ -265,14 +265,21 @@ public class ChatService {
 
   /** 检索评测和真实聊天共用同一个追问处理规则。 */
   public static String retrievalQuery(String question, List<Map<String, Object>> context) {
-    if (question.length() < 80 && question.matches("(?s).*(这个|那个|它|刚才|上面|为什么|怎么).*")) {
+    if (question.length() < 80
+        && (question.matches("(?s).*(这个|那个|它|刚才|上述|上面|这些|其中|前者|后者).*")
+            || question.matches("(那|所以)?(为什么|怎么做|怎么办|怎么实现|有何代价|还有呢)[呢吗？?。！! ]*"))) {
       String previous =
           context.stream()
               .filter(m -> "user".equals(m.get("role")))
               .map(m -> Database.text(m, "content"))
               .reduce((a, b) -> b)
               .orElse("");
-      if (!previous.isBlank()) return previous + "\n" + question;
+      if (!previous.isBlank()) {
+        int end =
+            previous.offsetByCodePoints(
+                0, Math.min(48, previous.codePointCount(0, previous.length())));
+        return question + "\n" + previous.substring(0, end);
+      }
     }
     return question;
   }
