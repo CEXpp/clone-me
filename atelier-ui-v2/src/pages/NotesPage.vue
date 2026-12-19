@@ -36,6 +36,7 @@ interface Summary {
   deleted: number;
   indexed_revision: number;
   index_error: string;
+  index_fingerprint?: string;
   excerpt: string;
   updated_at: number;
 }
@@ -154,8 +155,9 @@ function hasPendingSync() {
     (n) =>
       n.knowledge &&
       !n.deleted &&
-      n.indexed_revision !== n.revision &&
-      !n.index_error,
+      (n.indexed_revision !== n.revision ||
+        n.index_fingerprint?.startsWith("pending|")) &&
+      (!n.index_error || n.index_error.startsWith("RETRY:")),
   );
 }
 
@@ -961,11 +963,17 @@ onBeforeUnmount(() => {
           >
             <strong>{{ n.title }}</strong>
             <span v-if="knowledgeMode" class="knowledge-state">{{
-              n.index_error
-                ? "同步失败"
-                : n.indexed_revision === n.revision
-                  ? "知识库已同步"
+              n.indexed_revision !== n.revision
+                ? n.index_error
+                  ? "关键词同步失败"
                   : "等待同步"
+                : n.index_error?.startsWith("RETRY:")
+                  ? "关键词可用 · 向量自动重试中"
+                  : n.index_error
+                    ? "关键词可用 · 向量待重试"
+                    : n.index_fingerprint?.startsWith("pending|")
+                      ? "关键词可用 · 向量同步中"
+                      : "知识库已同步"
             }}</span>
           </button>
           <p v-if="!listed.length" class="list-empty">

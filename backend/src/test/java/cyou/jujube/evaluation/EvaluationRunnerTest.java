@@ -108,6 +108,17 @@ class EvaluationRunnerTest {
     runner.reindex();
     var after = new RetrievalTrace();
     index.search("trace2", "索引", new NoteIndex.SearchOptions(false, false), after);
+    // 原修订仍有完整索引时，重建必须保持访客引用有效。
+    assertEquals(before, after.stages().get("selected").getFirst());
+    assertEquals(corpus, runner.corpusHash());
+
+    // 另测完全丢失索引的快照。重新分配 UUID 后，稳定的语料标识也不能变化。
+    db.app().update("DELETE FROM notes_fts");
+    db.app().update("DELETE FROM note_chunks");
+    db.app().update("DELETE FROM note_chunk_parents");
+    runner.reindex();
+    after = new RetrievalTrace();
+    index.search("trace3", "索引", new NoteIndex.SearchOptions(false, false), after);
     assertNotEquals(before.id(), after.stages().get("selected").getFirst().id());
     assertEquals(corpus, runner.corpusHash());
     assertEquals(before.content(), after.stages().get("selected").getFirst().content());
