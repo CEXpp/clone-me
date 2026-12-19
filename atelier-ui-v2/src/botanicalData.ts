@@ -59,7 +59,7 @@ export const HERO_HOTSPOTS: readonly BotanicalHotspot[] = [
     id: "anemone",
     speciesCn: "月白银莲花与铃兰",
     label: "✦ 灵感花语提问",
-    floralNote: "银莲花与铃兰 · 轻声开启一场对谈",
+    floralNote: "银莲花与铃兰 · 检索共享笔记",
     accent: "#efe7d8",
     sprig: "anemone",
     desktop: { x: 76.5, y: 18.5 },
@@ -119,9 +119,9 @@ export const HERO_HOTSPOTS: readonly BotanicalHotspot[] = [
 ];
 
 export const FALLBACK_PROMPTS: readonly string[] = [
-  "请介绍一下你最具代表性的项目与核心技术取舍。",
-  "回顾过往履历，哪一段经历最深刻地塑造了现在的你？",
-  "你的技术栈与日常工作方式有哪些鲜明特点？",
+  "笔记中提到的数据库索引有哪些代价？",
+  "笔记如何解释事务的原子性？",
+  "笔记中有哪些关于 Java 并发的示例？",
 ];
 
 export interface FolioChapterMeta {

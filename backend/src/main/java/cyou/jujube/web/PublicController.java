@@ -72,13 +72,14 @@ public class PublicController {
 
   @GetMapping("/api/public/profile")
   Object profile() {
-    // 公开介绍来自 profile.public 设置；聊天知识来自发布快照，这是两条独立的数据路径。
+    // 公开介绍来自 profile.public 设置；问答依据来自共享笔记，这是两条独立的数据路径。
     var value =
         new java.util.LinkedHashMap<>(
             Json.map(
                 db.setting(
                     "profile.public",
-                    "{\"configured\":false,\"displayName\":\"\",\"headline\":\"\",\"bio\":\"\",\"skills\":[],\"projects\":[],\"experiences\":[],\"quickQuestions\":[],\"aiDisclosure\":\"这是 AI 分身，回答依据为本人确认的资料。\"}")));
+                    "{\"configured\":false,\"displayName\":\"\",\"headline\":\"\",\"bio\":\"\",\"skills\":[],\"projects\":[],\"experiences\":[],\"quickQuestions\":[]}")));
+    value.put("aiDisclosure", cyou.jujube.knowledge.ProfileService.DISCLOSURE);
     value.put("chatEnabled", options.chatEnabled());
     return value;
   }
@@ -144,7 +145,7 @@ public class PublicController {
   ChatService.Answer ask(
       @RequestBody Question body, HttpServletRequest request, HttpServletResponse response) {
     if (!options.chatEnabled())
-      throw cyou.jujube.common.ApiException.unavailable("CHAT_DISABLED", "聊天暂未开放，可以继续浏览个人介绍与项目");
+      throw cyou.jujube.common.ApiException.unavailable("CHAT_DISABLED", "笔记问答暂未开放");
     runtime.diskSpace();
     String ip = RequestFilter.ipHash(request);
     if (!sessions.hasVerification(token(request), ip) && human.check(ip, body.challengeToken()))

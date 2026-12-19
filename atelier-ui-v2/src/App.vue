@@ -22,7 +22,7 @@ const isAdminRoute = computed(() => route.path.startsWith("/admin"));
 
 const navItems = [
   { to: "/", cn: "序章", match: (p: string) => p === "/" },
-  { to: "/chat", cn: "对谈", match: (p: string) => p === "/chat" },
+  { to: "/chat", cn: "问答", match: (p: string) => p === "/chat" },
   {
     to: "/folio/overview",
     cn: "简介",

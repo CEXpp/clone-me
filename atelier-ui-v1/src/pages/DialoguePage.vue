@@ -44,7 +44,7 @@ function pickPrompt(q: string) {
 
 <template>
   <main class="spatial-page">
-    <section class="glass-panel chat-stream-card" aria-label="数字分身对话">
+    <section class="glass-panel chat-stream-card" aria-label="共享笔记问答">
       <header
         class="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border-hair)]"
       >
@@ -61,7 +61,7 @@ function pickPrompt(q: string) {
             class="status-dot"
             :class="{ offline: profile.chatEnabled === false }"
           ></span>
-          <h1 class="text-sm font-semibold truncate">分身对话</h1>
+          <h1 class="text-sm font-semibold truncate">笔记问答</h1>
           <span
             v-if="session"
             class="mono-label hidden sm:inline"
@@ -96,7 +96,7 @@ function pickPrompt(q: string) {
             v-if="session"
             type="button"
             class="btn !py-1 !px-3 text-xs"
-            aria-label="新开对谈"
+            aria-label="新开问答"
             :disabled="busy"
             @click="clearOpen = true"
           >
@@ -196,7 +196,7 @@ function pickPrompt(q: string) {
           class="flex items-end gap-2 bg-[var(--bg-subtle)] border border-[var(--border-hair)] rounded-2xl p-2 focus-within:border-[var(--border-glow)]"
           @submit.prevent="send"
         >
-          <label for="chat-input" class="sr-only">向文字分身提问</label>
+          <label for="chat-input" class="sr-only">检索共享笔记</label>
           <textarea
             id="chat-input"
             ref="composer"

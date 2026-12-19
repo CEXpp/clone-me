@@ -132,6 +132,9 @@ onMounted(load);
     </p>
 
     <form v-if="loaded" class="space-y-3" @submit.prevent="save">
+      <p class="muted">
+        名片只用于页面展示。请在笔记页开启“用于访客问答”，让内容参与检索。
+      </p>
       <!-- 01 基础身份 -->
       <details class="fold-panel" open>
         <summary>
