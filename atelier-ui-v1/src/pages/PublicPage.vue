@@ -58,7 +58,7 @@ onMounted(reloadProfile);
     </h1>
 
     <p class="hero-sub">
-      {{ profile.headline || "基于核验记忆的数字分身" }}
+      {{ profile.headline || "检索共享笔记，查看原文依据" }}
     </p>
 
     <p v-if="profileError" role="alert" class="error mb-5 max-w-md">

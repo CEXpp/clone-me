@@ -167,13 +167,9 @@ function triggerEaster() {
               <button
                 type="button"
                 class="btn"
-                @click="
-                  ask(
-                    '请介绍「' + proj.name + '」中你个人负责的部分和技术取舍。',
-                  )
-                "
+                @click="ask('共享笔记中关于「' + proj.name + '」有哪些记录？')"
               >
-                <span>向分身追问</span>
+                <span>搜索相关笔记</span>
                 <Icon name="arrow" :size="13" />
               </button>
             </div>
@@ -213,9 +209,11 @@ function triggerEaster() {
             <button
               type="button"
               class="btn"
-              @click="ask('请介绍你在' + exp.title + '这段经历中负责的工作。')"
+              @click="
+                ask('共享笔记中有哪些与「' + exp.title + '」相关的内容？')
+              "
             >
-              <span>向分身追问</span>
+              <span>搜索相关笔记</span>
               <Icon name="arrow" :size="13" />
             </button>
           </div>

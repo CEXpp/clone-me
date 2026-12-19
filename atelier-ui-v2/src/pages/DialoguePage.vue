@@ -102,7 +102,7 @@ onMounted(() => {
     </div>
 
     <div class="salon-layout">
-      <section class="salon-column glass-panel" aria-label="数字分身对话">
+      <section class="salon-column glass-panel" aria-label="共享笔记问答">
         <header class="salon-head">
           <div class="flex items-center gap-3 min-w-0">
             <RouterLink
@@ -119,11 +119,11 @@ onMounted(() => {
             ></span>
             <div class="min-w-0">
               <p class="editorial-eyebrow !text-[10px] leading-none mb-1">
-                午夜对谈
+                共享笔记检索
               </p>
               <div class="flex items-center gap-2">
                 <h1 class="font-serif-display text-base font-medium truncate">
-                  {{ profile.displayName || "分身" }} · 午夜对谈
+                  {{ profile.displayName || "知识库" }} · 笔记问答
                 </h1>
                 <span
                   v-if="session"
@@ -160,7 +160,7 @@ onMounted(() => {
               v-if="session"
               type="button"
               class="btn !py-1 !px-3 text-xs"
-              aria-label="新开对谈"
+              aria-label="新开问答"
               :disabled="busy"
               @click="clearOpen = true"
             >
@@ -177,11 +177,11 @@ onMounted(() => {
             <div class="flex justify-center text-[var(--accent)] opacity-85">
               <BotanicalSprig kind="anemone" :size="36" />
             </div>
-            <p class="editorial-eyebrow">静候提问 · 仅依据确认资料作答</p>
+            <p class="editorial-eyebrow">静候提问 · 仅根据共享笔记作答</p>
             <p
               class="font-serif-display text-xl text-[var(--text-main)] max-w-md mx-auto"
             >
-              夜色静谧，鸢尾与玉兰在侧。请向数字分身提出你想了解的任何问题。
+              输入问题查找笔记里的相关段落，查看出处，或继续追问。
             </p>
             <div class="flex flex-wrap justify-center gap-2 pt-2">
               <button
@@ -236,7 +236,7 @@ onMounted(() => {
           <div v-if="pending" class="space-y-3 flex flex-col">
             <div class="bubble-user prose-text">{{ pending }}</div>
             <p role="status" class="mono-label pl-1 text-[var(--accent)]">
-              ✦ 正在翻阅标本与核验记忆…
+              ✦ 正在检索共享笔记、核验回答…
             </p>
           </div>
 
@@ -275,11 +275,11 @@ onMounted(() => {
           />
 
           <p v-if="profile.chatEnabled === false" class="notice text-xs">
-            对谈功能当前已暂停
+            笔记问答当前已暂停
           </p>
 
           <form class="salon-composer" @submit.prevent="send">
-            <label for="chat-input" class="sr-only">向文字分身提问</label>
+            <label for="chat-input" class="sr-only">检索共享笔记</label>
             <textarea
               id="chat-input"
               ref="composer"
@@ -349,11 +349,11 @@ onMounted(() => {
     <!-- 清除会话确认 -->
     <Drawer
       :open="clearOpen"
-      title="开始新的午夜对谈？"
+      title="开启新问答？"
       center
       @close="clearOpen = false"
     >
-      <p class="muted">将清除当前浏览器保存的 5 日对谈记录，开启全新一页。</p>
+      <p class="muted">将清除当前会话的提问、回答和引用。</p>
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" class="btn" @click="clearOpen = false">
           取消

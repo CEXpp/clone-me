@@ -31,7 +31,7 @@ test("访客空间核心、主题切换、分类抽屉与直接提问续聊", as
   await expect(sheet).toHaveCount(0);
 
   // 4. 通过首屏 Omnibox 直发问题进入 /chat，验证续聊与清除
-  await page.getByLabel("快速提问").fill("你有未发布的经历吗？");
+  await page.getByLabel("快速提问").fill("共享笔记中有星际旅行的资料吗？");
   await page.getByRole("button", { name: "提问" }).click();
   await expect(page).toHaveURL(/#\/chat/);
   await expect(
@@ -40,14 +40,14 @@ test("访客空间核心、主题切换、分类抽屉与直接提问续聊", as
 
   await page.reload();
   await expect(
-    page.getByText("你有未发布的经历吗？", { exact: true }),
+    page.getByText("共享笔记中有星际旅行的资料吗？", { exact: true }),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "新开对谈" }).click();
+  await page.getByRole("button", { name: "新开问答" }).click();
   const confirmDialog = page.getByRole("dialog");
   await confirmDialog.getByRole("button", { name: "确认清除" }).click();
   await expect(
-    page.getByText("你有未发布的经历吗？", { exact: true }),
+    page.getByText("共享笔记中有星际旅行的资料吗？", { exact: true }),
   ).toHaveCount(0);
 
   // 验证从会话页可通过显式返回入口与顶部胶囊导航回到首页

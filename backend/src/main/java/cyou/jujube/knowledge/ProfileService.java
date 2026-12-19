@@ -11,6 +11,8 @@ import org.springframework.stereotype.Service;
 /** 公开展示的明确契约；嵌套结构、链接与修订号在服务端校验。 */
 @Service
 public class ProfileService {
+  public static final String DISCLOSURE = "AI 回答仅依据共享笔记，资料不足时会明确提示。";
+
   public record Link(
       @NotBlank @Size(max = 100) String label, @NotBlank @Size(max = 1000) String url) {}
 
@@ -55,6 +57,7 @@ public class ProfileService {
     return db.transaction(
         sql -> {
           var result = new LinkedHashMap<>(Json.map(db.setting("profile.public", "{}")));
+          result.put("aiDisclosure", DISCLOSURE);
           result.put("revision", Long.parseLong(db.setting("profile.revision", "0")));
           return result;
         });
@@ -69,7 +72,7 @@ public class ProfileService {
     var value = new LinkedHashMap<>(Json.map(Json.write(edit)));
     value.remove("revision");
     value.put("configured", true);
-    value.put("aiDisclosure", "这是 AI 分身，回答依据为本人确认的资料。");
+    value.put("aiDisclosure", DISCLOSURE);
     String encoded = Json.write(value);
     if (encoded.length() > 30_000) throw ApiException.badRequest("PROFILE_TOO_LARGE", "个人展示内容过长");
     return db.transaction(

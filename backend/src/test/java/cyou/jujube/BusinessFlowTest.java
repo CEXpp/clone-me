@@ -245,6 +245,24 @@ class BusinessFlowTest {
   }
 
   @Test
+  void publicProfileDoesNotBecomeSearchableEvidence() {
+    String old = db.setting("profile.public", "{}");
+    try {
+      db.putSetting(
+          "profile.public",
+          Json.write(Map.of("headline", "SampleOnlyTopic", "aiDisclosure", "legacy")));
+      var session = sessions.create();
+      assertEquals(
+          "INSUFFICIENT_EVIDENCE",
+          chat.ask(UUID.randomUUID().toString(), session.token(), "demo", "SampleOnlyTopic")
+              .status());
+      assertEquals(0, generation.calls.get());
+    } finally {
+      db.putSetting("profile.public", old);
+    }
+  }
+
+  @Test
   void missingEvidenceNeverInvokesGeneration() {
     var visitor = sessions.create();
     var answer = chat.ask("no-evidence", visitor.token(), "ip-two", "你有 Kubernetes 生产集群经验吗");

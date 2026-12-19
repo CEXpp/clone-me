@@ -119,8 +119,8 @@ onMounted(() => {
           <span class="editorial-eyebrow">
             {{
               profile.chatEnabled === false
-                ? "暗曜工坊 · 暂未开放对谈"
-                : "暗曜工坊 · 分身在线"
+                ? "笔记问答暂未开放"
+                : "共享笔记 · RAG 检索"
             }}
           </span>
         </div>
@@ -132,7 +132,7 @@ onMounted(() => {
         <p class="couture-subtitle">
           {{
             profile.headline ||
-            "以核验记忆为经、暗曜刺绣为纬，安放可对话的数字分身与造物档案。"
+            "输入问题，检索共享笔记。回答附有出处，方便回看原文。"
           }}
         </p>
 
@@ -152,7 +152,7 @@ onMounted(() => {
             v-model="omnibox"
             aria-label="快速提问"
             maxlength="2000"
-            placeholder="写下你的问题，步入午夜对谈…"
+            placeholder="输入关键词或问题，检索共享笔记…"
             @focus="prefetchRouteIntent('/chat')"
           />
           <button
