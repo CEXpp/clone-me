@@ -64,6 +64,12 @@ python scripts/evaluate.py --demo
 
 离线演示使用虚构笔记。评测工具还可对同一份 SQLite 快照比较关键词检索、混合检索、混合检索加重排，用 Recall@30、MRR@5 和最终证据覆盖率查看各阶段的表现。真实模型评测需要显式启用并设置费用上限。
 
+在回答评测中，`cited.coverage` 检查被引段落是否包含标注证据，`quoted.coverage` 只计算访客能打开的逐段摘录。两者都按笔记、修订和标注原文核对。摘录遗漏所需事实时报告 `CITATION_MISS`。
+
 ## 容器部署
 
 `Dockerfile` 使用打包后的应用 JAR。`deploy/compose.yml` 提供应用、Nginx 和 Certbot 的部署配置，`deploy/.env.example` 列出生产环境变量。生产启动前应准备独立的数据目录和 HTTPS 入口，并离线初始化管理员。`scripts/deploy.sh`、`scripts/rollback.sh` 和 `scripts/restore.sh` 分别用于发布、版本回滚和备份恢复。
+
+数据库 V7 升级前请保留当前镜像版本和已验证的备份。升级会重新排队处理共享笔记索引，保留原正文、附件与已有历史。新历史按需压缩。旧版服务端无法直接读取 V7，降级需配合升级前的数据恢复点。V1 仅作为前端备份，旧版完整目录接口仍可用。
+
+旧资料任务默认继续运行。确认没有待处理或需重试的旧任务后，可用 Spring 参数 `--clone.legacy-jobs-enabled=false` 停止旧任务轮询。使用 `--clone.legacy-poll-ms=10000` 可将其间隔调为十秒。这两项设置都不影响共享笔记索引。

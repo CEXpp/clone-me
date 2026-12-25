@@ -29,7 +29,8 @@ def hit(note="n1", content="增加写入成本", revision=2):
 def result():
     return {"id": "q1", "variant": "full", "stages": {stage: [hit()] for stage in
             ("fused", "reranked", "selected", "budget", "context", "cited")},
-            "answer": {"status": "ANSWERED", "answer": "索引增加写入成本。"}, "latencyMs": 100,
+            "answer": {"status": "ANSWERED", "answer": "索引增加写入成本。", "sources": [
+                {"id": "random-chunk", "anchors": [{"start": 2, "end": 6}]}]}, "latencyMs": 100,
             "usage": [{"actualMicros": 123, "uncertainMicros": 456}]}
 
 
@@ -161,6 +162,20 @@ class EvaluationTests(unittest.TestCase):
             path.write_text(json.dumps([grade]), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Stale review"):
                 make_report(meta([test]), [test], [row], path)
+
+    def test_only_visible_utf16_ranges_cover_the_cited_fact(self):
+        test, row = case(), result()
+        row["stages"]["cited"] = [hit(content="🌏数据库。写入成本")]
+        source = row["answer"]["sources"][0]
+        for anchors in ([], [{"start": 2, "end": 5}], [{"start": 1, "end": 10}],
+                        [{"start": 6, "end": 8}, {"start": 8, "end": 10}], [{"start": 6, "end": 11}]):
+            source["anchors"] = anchors
+            scores = score_case(test, row, "answer")
+            self.assertEqual(1, scores["cited.coverage"])
+            self.assertEqual(0, scores["quoted.coverage"])
+            self.assertIn("full/q1: CITATION_MISS", make_report(meta([test]), [test], [row])["integrity"]["issues"])
+        source["anchors"] = [{"start": 6, "end": 10}]
+        self.assertEqual(1, score_case(test, row, "answer")["quoted.coverage"])
 
     def test_wrong_citation_and_demo_regressions_fail_the_gate(self):
         test, row = case(), result()

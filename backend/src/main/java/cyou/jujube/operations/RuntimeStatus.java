@@ -168,7 +168,7 @@ public class RuntimeStatus implements ApplicationRunner {
   }
 
   public record NoteIndexStatus(
-      long pending, long failed, long lexicalOnly, long oldestUpdatedAt) {}
+      long pending, long failed, long lexicalOnly, long empty, long oldestUpdatedAt) {}
 
   public static NoteIndexStatus noteIndexStatus(Database db) {
     var row =
@@ -177,14 +177,16 @@ public class RuntimeStatus implements ApplicationRunner {
                 """
       SELECT count(*) FILTER (WHERE revision!=indexed_revision OR index_fingerprint LIKE 'pending|%' OR index_error!='') AS pending,
              count(*) FILTER (WHERE index_error!='' AND index_error NOT LIKE 'RETRY:%') AS failed,
-             count(*) FILTER (WHERE revision=indexed_revision AND (index_fingerprint LIKE 'pending|%' OR index_fingerprint LIKE '%|lexical')) AS lexical_only,
-             coalesce(min(updated_at) FILTER (WHERE revision!=indexed_revision OR index_fingerprint LIKE 'pending|%' OR index_error!=''),0) AS oldest
+             count(*) FILTER (WHERE revision=indexed_revision AND (index_fingerprint LIKE 'pending|%' OR index_fingerprint LIKE '%|lexical') AND EXISTS(SELECT 1 FROM note_chunks c WHERE c.note_id=notes.id AND c.revision=notes.revision)) AS lexical_only,
+             count(*) FILTER (WHERE revision=indexed_revision AND NOT EXISTS(SELECT 1 FROM note_chunks c WHERE c.note_id=notes.id AND c.revision=notes.revision)) AS empty,
+             coalesce(min(nullif(index_queued_at,0)) FILTER (WHERE revision!=indexed_revision OR index_fingerprint LIKE 'pending|%' OR index_error!=''),0) AS oldest
       FROM notes WHERE knowledge=1 AND deleted=0
       """);
     return new NoteIndexStatus(
         Database.number(row, "pending"),
         Database.number(row, "failed"),
         Database.number(row, "lexical_only"),
+        Database.number(row, "empty"),
         Database.number(row, "oldest"));
   }
 

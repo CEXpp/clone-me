@@ -59,10 +59,13 @@ public class ImportWorker {
   @org.springframework.beans.factory.annotation.Value("${clone.jobs-enabled:true}")
   private boolean enabled;
 
-  @Scheduled(fixedDelay = 1000)
+  @org.springframework.beans.factory.annotation.Value("${clone.legacy-jobs-enabled:true}")
+  private boolean legacyEnabled = true;
+
+  @Scheduled(fixedDelayString = "${clone.legacy-poll-ms:1000}")
   public void scheduledTick() {
     // fixedDelay 从本次方法结束后再计时；每次 tick 只推进一个任务或一个小批次。
-    if (enabled && recovery.completed()) tick();
+    if (enabled && legacyEnabled && recovery.completed()) tick();
   }
 
   /** 原子标志避免调度重入，数据库状态条件更新确保只领取仍在排队的任务，统一记录失败原因。 */

@@ -53,6 +53,10 @@ public class Maintenance {
                 Long.class,
                 now - Duration.ofMinutes(5).toMillis())
         > 0) alert("JOBS_STALLED", "后台任务长时间未推进", "请查看任务状态、供应商连接及暂停原因。");
+    var index = RuntimeStatus.noteIndexStatus(db);
+    if (index.oldestUpdatedAt() > 0
+        && index.oldestUpdatedAt() < now - Duration.ofMinutes(5).toMillis())
+      alert("NOTE_INDEX_STALLED", "共享笔记同步超过五分钟", "请查看知识库同步状态与失败记录，核对后台任务和向量服务。");
     if (db.app()
             .queryForObject(
                 "SELECT COUNT(*) FROM ai_calls WHERE status='UNCERTAIN' AND reserved>0 AND created_at<?",

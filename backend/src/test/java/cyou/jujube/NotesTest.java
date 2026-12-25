@@ -87,9 +87,16 @@ class NotesTest {
       db.app().execute("DROP TRIGGER admin_notes_" + action);
     db.app().execute("DROP TABLE admin_notes_fts");
     db.app().execute("DROP TABLE admin_note_keys");
-    db.app().update("DELETE FROM schema_migrations WHERE version=6");
-    String id = create().get("id").toString();
-    notes.save(id, edit(1, false, false, "迁移前的私密正文"));
+    db.app().execute("DROP INDEX idx_notes_time");
+    db.app().execute("DROP INDEX idx_notes_section_time");
+    db.app().execute("DROP INDEX idx_notes_shared_time");
+    db.app().execute("ALTER TABLE notes DROP COLUMN index_queued_at");
+    db.app().execute("ALTER TABLE note_history DROP COLUMN body_gzip");
+    db.app().update("DELETE FROM schema_migrations WHERE version>=6");
+    db.app()
+        .update(
+            "INSERT INTO notes(id,section_id,title,body,plain_text,created_at,updated_at) VALUES('old','default','旧笔记',?,'迁移前的私密正文',0,0)",
+            Json.write(edit(1, false, false, "迁移前的私密正文").body()));
     for (int i = 0; i < 2; i++)
       cyou.jujube.storage.SchemaMigrations.migrate(db.app().getDataSource(), "app");
     assertEquals(1, catalogSize("迁移前"));
@@ -468,5 +475,181 @@ class NotesTest {
     assertTrue(passages.getFirst().content().contains("索引说明"));
     assertFalse(passages.getFirst().content().contains("食盐"));
     assertTrue(passages.getFirst().label().contains("数据库"));
+  }
+
+  @Test
+  void sharingChecksRevisionAndNeverOverwritesTheBody() {
+    String id = create().get("id").toString();
+    notes.save(id, edit(1, false, false, "已保存的版本"));
+    notes.share(id, 2, true);
+    index.tick();
+    String reference = index.search("test", "已保存").passages().getFirst().id();
+    assertEquals(
+        "NOTE_CONFLICT", assertThrows(ApiException.class, () -> notes.share(id, 2, false)).code());
+    assertTrue(index.available(reference));
+    var full = new OperationsProperties(false, true, 0, 200, 200, 32, 3000, 20, 0);
+    new NoteService(db, props, new DocumentParser(), full).share(id, 3, false);
+    assertFalse(index.available(reference));
+    assertEquals("已保存的版本", Database.text(notes.get(id), "plain_text").strip());
+    assertEquals(1, ((List<?>) notes.history(id)).size());
+    assertThrows(ApiException.class, () -> notes.save(id, edit(3, true, false, "旧标签页")));
+  }
+
+  @Test
+  void historyRestoresPlainAndCompressedVersionsAndFavoriteKeepsReferences() throws Exception {
+    String id = create().get("id").toString();
+    String text = "长正文".repeat(6000) + "🌏";
+    notes.save(id, edit(1, false, false, text));
+    notes.save(id, edit(2, true, false, "引用测试"));
+    assertTrue(
+        new StorageCapacity(db, props, OperationsProperties.defaults()).usage().history() < 2048);
+    index.tick();
+    String chunk = index.search("before", "引用测试").passages().getFirst().id();
+    var edit = edit(3, true, false, "引用测试");
+    notes.save(
+        id, new NoteService.Edit("default", edit.title(), edit.body(), 3, true, true, false));
+    assertTrue(index.available(chunk));
+    assertEquals(0, RuntimeStatus.noteIndexStatus(db).pending());
+    assertEquals(2, ((List<?>) notes.history(id)).size());
+    notes.restore(id, 2, 4);
+    assertFalse(index.available(chunk));
+    assertEquals(text, Database.text(notes.get(id), "plain_text").strip());
+    notes.restore(id, 1, 5);
+    assertTrue(Database.text(notes.get(id), "plain_text").isBlank());
+  }
+
+  @Test
+  void scopedCatalogUsesStableCursorsAndCompactSyncRows() {
+    db.transaction(
+        sql -> {
+          for (int i = 0; i < 54; i++)
+            sql.update(
+                "INSERT INTO notes(id,section_id,title,body,knowledge,deleted,created_at,updated_at) VALUES(?,?,?,'{}',?,?,0,1)",
+                "test-" + i,
+                i == 53 ? "imports" : "default",
+                "统一标题" + i,
+                i == 0 ? 0 : 1,
+                i == 52 ? 1 : 0);
+          return null;
+        });
+    var first = notes.library("统一标题", "section", "default", true, "");
+    var rows = (List<Map<String, Object>>) first.get("notes");
+    assertEquals(50, rows.size());
+    assertFalse(rows.getFirst().containsKey("excerpt"));
+    var cursor = first.get("nextCursor").toString();
+    var next = notes.library("统一标题", "section", "default", true, cursor);
+    var rest = (List<Map<String, Object>>) next.get("notes");
+    assertEquals(1, rest.size());
+    assertEquals("", next.get("nextCursor"));
+    assertFalse(rows.contains(rest.getFirst()));
+    assertEquals(1, ((List<?>) notes.library("统一", "trash", "", true, "").get("notes")).size());
+    assertEquals(54, catalogSize("统一标题"));
+    assertThrows(ApiException.class, () -> notes.library("", "all", "", false, "bad"));
+    assertThrows(ApiException.class, () -> notes.sync(Collections.nCopies(51, "test-1")));
+    var sync = notes.sync(List.of("test-1", "test-2"));
+    assertEquals(2, sync.size());
+    assertFalse(sync.getFirst().containsKey("title"));
+  }
+
+  @Test
+  void technicalIdentifiersAndSingleCharacterQuestionsAreNotConfused() {
+    for (var term : List.of("C++", "C#", "C", "锁", "事务是什么", "Spring-Boot", "SQLite")) {
+      var id = create().get("id").toString();
+      notes.save(id, edit(1, true, false, term));
+    }
+    for (int i = 0; i < 4; i++) index.tick();
+    for (var term : List.of("C++", "C#", "C", "锁", "Spring-Boot", "SQLite")) {
+      for (var q : List.of(term, "什么是" + term + "？", term + "是什么", "共享笔记中有" + term + "的资料吗？")) {
+        var hits = index.search("test", q).passages();
+        assertEquals(List.of(term), hits.stream().map(h -> h.content().strip()).toList(), q);
+      }
+    }
+  }
+
+  private Map<?, ?> imported(String name, String value) throws Exception {
+    return (Map<?, ?>)
+        notes.importFile(
+            "default",
+            true,
+            new MockMultipartFile(
+                "file",
+                name,
+                "text/plain",
+                value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+  }
+
+  @Test
+  void noteScopeDoesNotRecallUnrelatedTitles() {
+    String id = create().get("id").toString();
+    notes.save(id, edit(1, true, false, "虚拟线程配合 SQLite 降低阻塞"));
+    index.tick();
+    assertTrue(index.search("missing", "共享笔记中有星际旅行的资料吗？").passages().isEmpty());
+    assertEquals(id, index.search("present", "笔记里有没有关于虚拟线程的记录？").passages().getFirst().sourceId());
+  }
+
+  @Test
+  void vectorScanPreservesTopFortyTieOrderAndWithdrawals() {
+    String id = create().get("id").toString();
+    notes.save(id, edit(1, true, false, "甲".repeat(42 * StructuredChunks.CHILD_LIMIT)));
+    var model =
+        new EmbeddingProvider() {
+          public boolean configured() {
+            return true;
+          }
+
+          public String fingerprint() {
+            return "test-vector";
+          }
+
+          public float[] embed(String request, String text) {
+            return new float[] {1, 0};
+          }
+        };
+    var hybrid = new NoteIndex(db, model);
+    for (int i = 0; i < 3; i++) hybrid.tick();
+    db.app()
+        .update(
+            "UPDATE note_chunks SET embedding=? WHERE ordinal=0",
+            cyou.jujube.retrieval.TextIndex.encode(new float[] {0, 1}));
+    var trace = new RetrievalTrace();
+    hybrid.search("scan", "无关问题", NoteIndex.SearchOptions.DEFAULT, trace);
+    assertEquals(
+        java.util.stream.LongStream.rangeClosed(1, 40).boxed().toList(),
+        trace.stages().get("semantic").stream().map(RetrievalTrace.Hit::ordinal).toList());
+    notes.share(id, 2, false);
+    assertTrue(hybrid.search("withdrawn", "无关问题").passages().isEmpty());
+  }
+
+  @Test
+  void importedTasksRetainHierarchyAndOutlineIsNotReportedSearchable() throws Exception {
+    var tasks = imported("任务.md", "# 清单\n- [x] 编译完成\n  - [ ] 验证结果\n- [X] 阅读文档");
+    var outline = imported("提纲.md", "# 一级标题\n## 二级标题");
+    index.tick();
+    var result = index.search("test", "编译完成").passages().getFirst().content();
+    assertTrue(
+        result.contains("- [x] 编译完成")
+            && result.contains("> - [ ] 验证结果")
+            && result.contains("- [x] 阅读文档"),
+        result);
+    assertEquals(1, Database.number(notes.get(outline.get("id").toString()), "index_empty"));
+    assertEquals(0, Database.number(notes.get(tasks.get("id").toString()), "index_empty"));
+    assertEquals(1, RuntimeStatus.noteIndexStatus(db).empty());
+    assertEquals(1, RuntimeStatus.noteIndexStatus(db).lexicalOnly());
+    assertTrue(index.search("test", "二级标题").passages().isEmpty());
+  }
+
+  @Test
+  void importRespectsSurrogateBoundariesAndRollsBackOnFailure() throws Exception {
+    var value = "甲".repeat(1199) + "🌏最后一段";
+    var row = imported("字符.txt", value);
+    assertEquals(value, row.get("plain_text").toString().replace("\n", ""));
+    db.app()
+        .execute(
+            "CREATE TRIGGER fail_attach BEFORE INSERT ON note_assets BEGIN SELECT RAISE(ABORT,'test'); END");
+    assertThrows(RuntimeException.class, () -> imported("失败.txt", "不应留下副本"));
+    assertEquals(1, catalogSize(""));
+    try (var files = Files.list(root.resolve("assets"))) {
+      assertEquals(1, files.count());
+    }
   }
 }

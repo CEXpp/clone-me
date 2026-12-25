@@ -73,7 +73,8 @@ public record StorageCapacity(Database db, CloneProperties props, OperationsProp
         scalar(
             "SELECT COALESCE(SUM(octet_length(body)+octet_length(plain_text)+octet_length(title)),0) FROM notes");
     long history =
-        scalar("SELECT COALESCE(SUM(octet_length(body)+octet_length(title)),0) FROM note_history");
+        scalar(
+            "SELECT COALESCE(SUM(octet_length(body)+octet_length(title)+COALESCE(length(body_gzip),0)),0) FROM note_history");
     long index =
         scalar(
                 "SELECT COALESCE(SUM(octet_length(content)+octet_length(terms)+octet_length(context_text)+COALESCE(length(embedding),0)),0) FROM note_chunks")

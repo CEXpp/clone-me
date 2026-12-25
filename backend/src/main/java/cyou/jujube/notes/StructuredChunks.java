@@ -6,7 +6,7 @@ import tools.jackson.databind.JsonNode;
 
 /** 无网络的结构化切分：标题限定小节，块限定语义边界，小块召回、有限父块供回答。 */
 public final class StructuredChunks {
-  public static final String VERSION = "structure-context-v1";
+  public static final String VERSION = "structure-context-v2";
   public static final int CHILD_LIMIT = 700, PARENT_LIMIT = 1800;
 
   public record Child(String kind, String content) {}
@@ -100,11 +100,7 @@ public final class StructuredChunks {
         if (result.isEmpty() && !header.isBlank()) result.add(new Block("table", header));
       }
       case "bulletList", "orderedList", "taskList" -> {
-        int number = node.path("attrs").path("start").asInt(1);
-        for (var item : node.path("content")) {
-          String prefix = "orderedList".equals(type) ? number++ + ". " : "- ";
-          result.add(new Block("list", prefix + inline(item).strip()));
-        }
+        listItems(node, "", result);
       }
       case "codeBlock" -> {
         String language = shortText(node.path("attrs").path("language").asText(""), 40);
@@ -119,6 +115,27 @@ public final class StructuredChunks {
       default -> result.add(new Block(type.isBlank() ? "paragraph" : type, inline(node).strip()));
     }
     return result;
+  }
+
+  private static void listItems(JsonNode list, String parent, List<Block> result) {
+    int number = list.path("attrs").path("start").asInt(1);
+    for (var item : list.path("content")) {
+      String marker =
+          switch (list.path("type").asText()) {
+            case "orderedList" -> number++ + ". ";
+            case "taskList" ->
+                item.path("attrs").path("checked").asBoolean(false) ? "- [x] " : "- [ ] ";
+            default -> "- ";
+          };
+      for (var child : item.path("content")) {
+        if (Set.of("bulletList", "orderedList", "taskList").contains(child.path("type").asText())) {
+          listItems(child, parent + "> ", result);
+        } else {
+          String text = inline(child).strip();
+          if (!text.isEmpty()) result.add(new Block("list", parent + marker + text));
+        }
+      }
+    }
   }
 
   private static String inline(JsonNode node) {

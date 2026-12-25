@@ -33,9 +33,36 @@ public class NoteIndex {
   @org.springframework.beans.factory.annotation.Value("${clone.jobs-enabled:true}")
   private boolean enabled = true;
 
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  private org.springframework.scheduling.TaskScheduler scheduler;
+
+  private final java.util.concurrent.atomic.AtomicBoolean queued =
+      new java.util.concurrent.atomic.AtomicBoolean();
+
+  // 多次提交合并为一次唤醒。定时扫描也覆盖重启或调度器关闭时未完成的工作。
+  void wake() {
+    if (!enabled || scheduler == null || !queued.compareAndSet(false, true)) return;
+    try {
+      scheduler.schedule(
+          () -> {
+            queued.set(false);
+            scheduled();
+          },
+          java.time.Instant.now().plusMillis(200));
+    } catch (org.springframework.core.task.TaskRejectedException ex) {
+      queued.set(false);
+    }
+  }
+
   @Scheduled(fixedDelay = 10000)
-  public void scheduled() {
-    if (enabled) publishText();
+  public synchronized void scheduled() {
+    if (!enabled) return;
+    long start = System.nanoTime();
+    for (int batch = 0; batch < 8; batch++) {
+      if (publishText() < 2) return;
+      if (System.nanoTime() - start >= 250_000_000L) break;
+    }
+    wake();
   }
 
   // 索引任务分开调度。慢向量服务不能占住关键词更新的调度线程。
@@ -52,14 +79,15 @@ public class NoteIndex {
   private static final String PENDING = "pending|";
   private final Object vectorLock = new Object();
 
-  private synchronized void publishText() {
-
+  private synchronized int publishText() {
+    int count = 0;
     String fingerprint = fingerprint();
     for (var note :
         db.app()
             .queryForList(
-                "SELECT n.*,b.name AS notebook,s.name AS section FROM notes n JOIN note_sections s ON s.id=n.section_id JOIN notebooks b ON b.id=s.notebook_id WHERE n.knowledge=1 AND n.deleted=0 AND (n.revision!=n.indexed_revision OR n.index_fingerprint NOT IN (?,?)) AND (n.index_error='' OR n.index_fingerprint LIKE 'pending|%' OR n.index_error GLOB 'EMBEDDING_*') ORDER BY n.updated_at,n.id LIMIT 2",
+                "SELECT n.*,s.notebook_id,b.name AS notebook,s.name AS section FROM notes n JOIN note_sections s ON s.id=n.section_id JOIN notebooks b ON b.id=s.notebook_id WHERE n.knowledge=1 AND n.deleted=0 AND (n.revision!=n.indexed_revision OR n.index_fingerprint NOT IN (?,?)) AND (n.index_error='' OR n.index_fingerprint LIKE 'pending|%' OR n.index_error GLOB 'EMBEDDING_*') ORDER BY n.updated_at,n.id LIMIT 2",
                 fingerprint, PENDING + fingerprint)) {
+      count++;
       String id = Database.text(note, "id");
       long revision = Database.number(note, "revision");
       try {
@@ -93,6 +121,16 @@ public class NoteIndex {
                   Database.text(note, "section"),
                   Database.text(note, "title"),
                   parent.headingPath());
+          // 检索词只取实际内容，避免所有笔记都命中系统标签“笔记标题”等字样。
+          String keywords =
+              String.join(
+                  "\n",
+                  "default".equals(note.get("notebook_id")) ? "" : Database.text(note, "notebook"),
+                  Set.of("default", "imports").contains(note.get("section_id"))
+                      ? ""
+                      : Database.text(note, "section"),
+                  Database.text(note, "title"),
+                  parent.headingPath());
           for (var child : parent.children()) {
             String enriched = context + "\n\n" + child.content();
             prepared.add(
@@ -102,6 +140,7 @@ public class NoteIndex {
                     child.kind(),
                     child.content(),
                     enriched,
+                    TextIndex.terms(keywords + "\n" + child.content()),
                     cache.get(enriched)));
           }
         }
@@ -136,7 +175,7 @@ public class NoteIndex {
                                 && child.original().equals(old.get("content"))
                             ? Database.text(old, "id")
                             : UUID.randomUUID().toString(),
-                    terms = TextIndex.terms(child.context());
+                    terms = child.terms();
                 sql.update(
                     "INSERT INTO note_chunks(id,note_id,revision,ordinal,content,terms,embedding,fingerprint,parent_id,kind,context_text) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                     chunkId,
@@ -153,23 +192,26 @@ public class NoteIndex {
                 sql.update("INSERT INTO notes_fts(chunk_id,terms) VALUES(?,?)", chunkId, terms);
               }
               sql.update(
-                  "UPDATE notes SET indexed_revision=?,index_fingerprint=?,index_error='' WHERE id=?",
+                  "UPDATE notes SET indexed_revision=?,index_fingerprint=?,index_error='',index_queued_at=CASE WHEN index_queued_at=0 OR indexed_revision=revision THEN ? ELSE index_queued_at END WHERE id=?",
                   revision,
                   embedding.configured() && prepared.stream().anyMatch(c -> c.vector() == null)
                       ? PENDING + fingerprint
                       : fingerprint,
+                  System.currentTimeMillis(),
                   id);
               return null;
             });
       } catch (RuntimeException ex) {
         db.app()
             .update(
-                "UPDATE notes SET index_error=? WHERE id=? AND revision=?",
+                "UPDATE notes SET index_error=?,index_fingerprint='',index_queued_at=CASE WHEN index_queued_at=0 THEN ? ELSE index_queued_at END WHERE id=? AND revision=?",
                 ex instanceof ApiException api ? api.code() : "INDEX_FAILED",
+                System.currentTimeMillis(),
                 id,
                 revision);
       }
     }
+    return count;
   }
 
   private void fillVectors() {
@@ -237,7 +279,13 @@ public class NoteIndex {
   }
 
   private record IndexedChild(
-      String parent, String original, String kind, String content, String context, byte[] vector) {}
+      String parent,
+      String original,
+      String kind,
+      String content,
+      String context,
+      String terms,
+      byte[] vector) {}
 
   public String fingerprint() {
     return StructuredChunks.VERSION
@@ -292,6 +340,7 @@ public class NoteIndex {
     if (options.semantic() && embedding.configured())
       try {
         float[] vector = embedding.embed(request, question);
+        float[] scratch = new float[vector.length];
         // 只扫描向量列，堆中保留最佳 40 项。重排前才加载相应片段。
         var best = new PriorityQueue<VectorMatch>(40, VectorMatch.ORDER.reversed());
         db.app()
@@ -300,8 +349,8 @@ public class NoteIndex {
                 (org.springframework.jdbc.core.RowCallbackHandler)
                     row -> {
                       RequestDeadline.check();
-                      double score =
-                          TextIndex.similarity(vector, TextIndex.decode(row.getBytes(4)));
+                      TextIndex.decodeInto(row.getBytes(4), scratch);
+                      double score = TextIndex.similarity(vector, scratch);
                       if (!(score >= 0.30)) return;
                       var item =
                           new VectorMatch(

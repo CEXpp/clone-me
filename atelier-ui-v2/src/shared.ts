@@ -269,6 +269,10 @@ export function normalizeProfile(input: unknown): Profile {
   return {
     revision: typeof raw.revision === "number" ? raw.revision : 0,
     chatEnabled: raw.chatEnabled !== false,
+    hasSearchableNotes:
+      typeof raw.hasSearchableNotes === "boolean"
+        ? raw.hasSearchableNotes
+        : undefined,
     configured: raw.configured === true,
     displayName: text(raw.displayName),
     headline: text(raw.headline),

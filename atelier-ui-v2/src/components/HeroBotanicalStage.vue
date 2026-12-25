@@ -16,7 +16,6 @@ import {
 } from "vue";
 import { ATELIER_ASSETS } from "../atelierAssets";
 import {
-  FALLBACK_PROMPTS,
   HERO_HOTSPOTS,
   type ArchiveTab,
   type BotanicalHotspot,
@@ -64,11 +63,7 @@ const heroLqipStyle = computed(() =>
   lqipStyle(isDesktop.value ? "heroDesktop" : "heroMobile"),
 );
 
-const promptChoices = computed(() =>
-  profile.value.quickQuestions.length
-    ? profile.value.quickQuestions
-    : [...FALLBACK_PROMPTS],
-);
+const promptChoices = computed(() => profile.value.quickQuestions);
 
 function setAnemoneAnchor(el: unknown, id: string) {
   if (id === "anemone") {
@@ -456,6 +451,9 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <div class="flex flex-col gap-1.5">
+              <p v-if="!promptChoices.length" class="text-sm">
+                暂未设置快捷提问。
+              </p>
               <button
                 v-for="q in promptChoices"
                 :key="q"

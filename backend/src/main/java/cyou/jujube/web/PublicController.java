@@ -81,6 +81,13 @@ public class PublicController {
                     "{\"configured\":false,\"displayName\":\"\",\"headline\":\"\",\"bio\":\"\",\"skills\":[],\"projects\":[],\"experiences\":[],\"quickQuestions\":[]}")));
     value.put("aiDisclosure", cyou.jujube.knowledge.ProfileService.DISCLOSURE);
     value.put("chatEnabled", options.chatEnabled());
+    value.put(
+        "hasSearchableNotes",
+        db.app()
+                .queryForObject(
+                    "SELECT EXISTS(SELECT 1 FROM notes n JOIN note_chunks c ON c.note_id=n.id AND c.revision=n.revision WHERE n.knowledge=1 AND n.deleted=0)",
+                    Integer.class)
+            == 1);
     return value;
   }
 
