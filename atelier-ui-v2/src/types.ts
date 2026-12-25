@@ -129,6 +129,7 @@ export interface ProfileProject {
 export interface Profile {
   revision?: number;
   chatEnabled?: boolean;
+  hasSearchableNotes?: boolean;
   configured?: boolean;
   displayName: string;
   headline: string;

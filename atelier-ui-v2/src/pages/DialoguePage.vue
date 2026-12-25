@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from "vue";
 import { ATELIER_ASSETS } from "../atelierAssets";
-import { FALLBACK_PROMPTS } from "../botanicalData";
 import { useMediaQuery } from "../composables/useMediaQuery";
 import { lqipStyle } from "../lqip";
 import { scheduleAtelierPrefetch } from "../prefetch";
@@ -73,11 +72,7 @@ const showLeftTree = useMediaQuery("(min-width: 1024px)", true);
 
 const ambienceLqipStyle = lqipStyle("chatAmbience");
 
-const promptChoices = computed(() =>
-  profile.value.quickQuestions.length
-    ? profile.value.quickQuestions
-    : [...FALLBACK_PROMPTS],
-);
+const promptChoices = computed(() => profile.value.quickQuestions);
 
 function onAmbienceLoaded() {
   const current = ambienceImgEl.value?.currentSrc || "";
@@ -171,6 +166,7 @@ onMounted(() => {
                 <p class="editorial-eyebrow !text-[10px] px-2.5 pt-1.5 pb-1">
                   花语快捷提问
                 </p>
+                <p v-if="!promptChoices.length">暂未设置快捷提问。</p>
                 <button
                   v-for="q in promptChoices"
                   :key="q"
@@ -207,7 +203,11 @@ onMounted(() => {
             <p
               class="font-serif-display text-xl text-[var(--text-main)] max-w-md mx-auto"
             >
-              输入问题查找笔记里的相关段落，查看出处，或继续追问。
+              {{
+                profile.hasSearchableNotes === false
+                  ? "暂无可检索的共享笔记。"
+                  : "输入问题查找笔记里的相关段落，查看出处，或继续追问。"
+              }}
             </p>
             <div class="flex flex-wrap justify-center gap-2 pt-2">
               <button
@@ -245,7 +245,13 @@ onMounted(() => {
                 v-else-if="message.status && message.status !== 'ANSWERED'"
                 class="tag tag-warn"
               >
-                依据不足
+                {{
+                  message.status === "SOURCE_WITHDRAWN"
+                    ? "来源已撤回"
+                    : message.status === "ANSWER_WITHHELD"
+                      ? "回答未通过核验"
+                      : "依据不足"
+                }}
               </span>
 
               <button

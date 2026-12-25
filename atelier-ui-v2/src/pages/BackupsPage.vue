@@ -31,6 +31,7 @@ const operations = ref<{
     pending: number;
     failed: number;
     lexicalOnly: number;
+    empty: number;
     oldestUpdatedAt: number;
   };
 } | null>(null);
@@ -177,10 +178,11 @@ onMounted(() => run(load));
       <p>
         同步未完成 {{ operations.noteIndex.pending }} 篇 · 同步失败
         {{ operations.noteIndex.failed }} 篇 · 仅关键词可用
-        {{ operations.noteIndex.lexicalOnly }} 篇
+        {{ operations.noteIndex.lexicalOnly }} 篇 · 暂无可检索正文
+        {{ operations.noteIndex.empty }} 篇
       </p>
       <p v-if="operations.noteIndex.oldestUpdatedAt" class="text-sm">
-        待同步笔记最早修改于 {{ date(operations.noteIndex.oldestUpdatedAt) }}
+        待同步笔记最早入队于 {{ date(operations.noteIndex.oldestUpdatedAt) }}
       </p>
       <p role="alert" v-if="operations.noteIndex.failed" class="error">
         请在知识库查看失败笔记，检查向量服务和配置后手动重试。

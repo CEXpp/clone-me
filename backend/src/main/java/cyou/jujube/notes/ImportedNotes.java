@@ -9,8 +9,11 @@ import tools.jackson.databind.JsonNode;
 /** 导入时保留可确定的结构：Markdown 块和 PDF 页码；不猜测 PDF 的版式标题。 */
 final class ImportedNotes {
   private static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+(.+)$");
+  private static final Pattern TASK = Pattern.compile("^\\[([xX ])\\]\\s+(.+)$");
 
   private ImportedNotes() {}
+
+  private record Task(int indent, List<Object> content) {}
 
   static JsonNode body(String format, String markdown, List<DocumentParser.Segment> segments) {
     var nodes = new ArrayList<Object>();
@@ -35,9 +38,11 @@ final class ImportedNotes {
   private static void markdown(String source, List<Object> nodes) {
     var paragraph = new ArrayList<String>();
     var code = new ArrayList<String>();
+    var tasks = new ArrayDeque<Task>();
     String fence = "", language = "";
     for (String line : source.replace("\r\n", "\n").split("\n", -1)) {
       String stripped = line.strip();
+      if (!stripped.matches("[-+*]\\s+\\[[xX ]]\\s+.+")) tasks.clear();
       if (!fence.isEmpty()) {
         if (stripped.matches(
             Pattern.quote(fence.charAt(0) + "") + "{" + fence.length() + ",}\\s*")) {
@@ -72,6 +77,31 @@ final class ImportedNotes {
         flush(paragraph, nodes);
         boolean ordered = Character.isDigit(stripped.charAt(0));
         String value = stripped.replaceFirst("^(?:[-+*]|\\d{1,9}[.)])\\s+", "");
+        var task = TASK.matcher(value);
+        if (!ordered && task.matches()) {
+          int indent = line.length() - line.stripLeading().length();
+          while (!tasks.isEmpty() && tasks.peek().indent() >= indent) tasks.pop();
+          var content = new ArrayList<Object>();
+          content.add(text("paragraph", task.group(2)));
+          var parent = tasks.isEmpty() ? nodes : tasks.peek().content();
+          parent.add(
+              Map.of(
+                  "type",
+                  "taskList",
+                  "content",
+                  List.of(
+                      Map.of(
+                          "type",
+                          "taskItem",
+                          "attrs",
+                          Map.of("checked", !task.group(1).isBlank()),
+                          "content",
+                          content))));
+          if (tasks.size() >= 18)
+            throw cyou.jujube.common.ApiException.badRequest("INVALID_NOTE", "笔记层级过深");
+          tasks.push(new Task(indent, content));
+          continue;
+        }
         Map<String, Object> list = new LinkedHashMap<>();
         list.put("type", ordered ? "orderedList" : "bulletList");
         if (ordered)

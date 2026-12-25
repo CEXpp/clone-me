@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import { FALLBACK_PROMPTS, type ArchiveTab } from "../botanicalData";
+import type { ArchiveTab } from "../botanicalData";
 import { useMediaQuery } from "../composables/useMediaQuery";
 import { prefetchRouteIntent } from "../prefetch";
 import { errorText, loadPublicProfile, profile } from "../shared";
@@ -32,11 +32,7 @@ const silkResonanceUnlocked = ref(false);
 const heroReady = ref(false);
 const showCanopy = useMediaQuery("(min-width: 900px)", true);
 
-const promptList = computed(() =>
-  profile.value.quickQuestions.length
-    ? profile.value.quickQuestions
-    : [...FALLBACK_PROMPTS],
-);
+const promptList = computed(() => profile.value.quickQuestions);
 
 async function reloadProfile(force = false) {
   profileError.value = "";
@@ -120,7 +116,9 @@ onMounted(() => {
             {{
               profile.chatEnabled === false
                 ? "笔记问答暂未开放"
-                : "共享笔记 · RAG 检索"
+                : profile.hasSearchableNotes === false
+                  ? "暂无可检索的共享笔记"
+                  : "共享笔记 · RAG 检索"
             }}
           </span>
         </div>
@@ -225,6 +223,7 @@ onMounted(() => {
         </div>
 
         <div v-if="showPrompts" class="prompt-tray">
+          <p v-if="!promptList.length" class="text-sm">暂未设置快捷提问。</p>
           <button
             v-for="q in promptList"
             :key="q"
@@ -432,6 +431,12 @@ onMounted(() => {
 
   .couture-title {
     font-size: clamp(32px, 9.5vw, 46px);
+  }
+}
+@media (max-width: 767px) and (max-height: 760px) {
+  .hero-editorial {
+    order: -1;
+    margin-top: 12px;
   }
 }
 </style>

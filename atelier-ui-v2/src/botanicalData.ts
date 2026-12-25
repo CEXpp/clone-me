@@ -118,12 +118,6 @@ export const HERO_HOTSPOTS: readonly BotanicalHotspot[] = [
   },
 ];
 
-export const FALLBACK_PROMPTS: readonly string[] = [
-  "笔记中提到的数据库索引有哪些代价？",
-  "笔记如何解释事务的原子性？",
-  "笔记中有哪些关于 Java 并发的示例？",
-];
-
 export interface FolioChapterMeta {
   key: FolioSection;
   archiveTab: ArchiveTab;

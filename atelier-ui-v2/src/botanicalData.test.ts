@@ -4,7 +4,6 @@
 import { describe, expect, it } from "vitest";
 import {
   archiveTabToSection,
-  FALLBACK_PROMPTS,
   FOLIO_CHAPTERS,
   HERO_HOTSPOTS,
   SILK_HEM_GEOMETRY,
@@ -69,7 +68,6 @@ describe("花卉交互锚点与面部避让校准", () => {
       "archive:connect",
       "easter",
     ]);
-    expect(FALLBACK_PROMPTS.length).toBeGreaterThanOrEqual(3);
   });
 });
 

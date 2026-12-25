@@ -9,6 +9,12 @@ import java.util.regex.Pattern;
 public final class TextIndex {
   private static final Pattern TOKENS = Pattern.compile("[A-Za-z0-9_+#.-]+|[\\p{IsHan}]+");
 
+  private static final Pattern TERM_QUESTION =
+      Pattern.compile("^(?:请问[，, ]*)?(?:什么是(.+?)|(.+?)(?:是什么|是啥|怎么用|如何使用))[呢吗？?。！! ]*$");
+  private static final Pattern NOTE_QUESTION =
+      Pattern.compile(
+          "^(?:请问[，, ]*)?(?:共享|我的|这份|这些)?笔记(?:中|里)(?:有没有|是否有|有)(?:关于)?(.+?)(?:的资料|的记录|的内容)?[呢吗？?。！! ]*$");
+
   private TextIndex() {}
 
   /** 把连续汉字切成一至三字词元，支持中文短词检索，无需额外部署分词服务。 */
@@ -27,6 +33,18 @@ public final class TextIndex {
           for (int start = 0; start + n <= codepoints.length; start++)
             values.add(new String(codepoints, start, n));
       } else {
+        // FTS5 默认分词会再次切掉符号，建库和检索都使用完整的字母别名。
+        String language =
+            switch (token) {
+              case "c++", "c++." -> "langcpp";
+              case "c#", "c#." -> "langcsharp";
+              case "c", "c." -> "langc";
+              default -> "";
+            };
+        if (!language.isEmpty()) {
+          values.add(language);
+          continue;
+        }
         values.add(token);
         for (String part : token.split("[_.+#-]+")) if (!part.isBlank()) values.add(part);
       }
@@ -40,7 +58,15 @@ public final class TextIndex {
 
   /** 把词元转成带引号的 OR 查询，避免用户原文被当成 FTS 操作符直接执行。 */
   public static String query(String input) {
-    var all = tokens(input);
+    // “笔记中有没有 … 的资料”中的范围词会让任意带“笔记”的标题误命中。
+    var scope = NOTE_QUESTION.matcher(input.strip());
+    String subject = scope.matches() ? scope.group(1).strip() : input.strip();
+    var topic = TERM_QUESTION.matcher(subject);
+    String text =
+        topic.matches()
+            ? Objects.requireNonNullElse(topic.group(1), topic.group(2)).strip()
+            : subject;
+    var all = tokens(text);
     boolean singleHan =
         all.size() == 1
             && Character.UnicodeScript.of(all.getFirst().codePointAt(0))
@@ -62,10 +88,16 @@ public final class TextIndex {
 
   public static float[] decode(byte[] bytes) {
     if (bytes.length % 4 != 0) throw new IllegalArgumentException("Invalid vector blob");
-    ByteBuffer data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
     float[] values = new float[bytes.length / 4];
-    for (int i = 0; i < values.length; i++) values[i] = data.getFloat();
+    decodeInto(bytes, values);
     return values;
+  }
+
+  public static void decodeInto(byte[] bytes, float[] values) {
+    if (bytes.length != values.length * Float.BYTES)
+      throw new IllegalArgumentException("Embedding fingerprint mismatch");
+    ByteBuffer data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+    for (int i = 0; i < values.length; i++) values[i] = data.getFloat();
   }
 
   /** 检查向量维度后计算相似度；供应商已统一归一化，不能把不同模型向量放在一起比较。 */

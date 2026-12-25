@@ -99,6 +99,29 @@ def coverage(groups, hits):
     return sum(found) / len(found) if found else None
 
 
+def quoted_hits(result):
+    # 与 VisitorSessions 的 substring 一致，Java 下标按 UTF-16 计数。
+    # 每段摘录独立判断，不允许将未展示的间隙或同一父块的其他句子计入。
+    cited = {hit["id"]: hit for hit in result.get("stages", {}).get("cited", [])}
+    quotes = []
+    for source in result.get("answer", {}).get("sources") or []:
+        hit = cited.get(source.get("id"))
+        if not hit:
+            continue
+        text = hit["content"].encode("utf-16-le")
+        for anchor in source.get("anchors") or []:
+            start, end = anchor.get("start"), anchor.get("end")
+            if type(start) is not int or type(end) is not int or not 0 <= start < end <= len(text) // 2:
+                continue
+            try:
+                quote = text[2 * start:2 * end].decode("utf-16-le")
+            except UnicodeDecodeError:
+                continue
+            quotes.append({"noteId": hit["noteId"], "revision": hit["revision"],
+                           "headingPath": hit.get("headingPath", ""), "content": quote})
+    return quotes
+
+
 def score_case(case, result, mode):
     stages, error = result.get("stages", {}), result.get("error")
     groups = case["evidence"]
@@ -129,6 +152,7 @@ def score_case(case, result, mode):
         if case["answerable"]:
             metrics["answerableAnswerRate"] = float(not error and replied)
             metrics["cited.coverage"] = coverage(groups, stages.get("cited", []))
+            metrics["quoted.coverage"] = coverage(groups, quoted_hits(result))
             if not error:
                 metrics["overRefusal"] = float(refused)
                 metrics["factLiteralCoverage"] = sum(normalize(f) in normalize(response) for f in case["expectedFacts"]) / len(case["expectedFacts"])
@@ -157,7 +181,7 @@ def failure_reason(case, result, mode):
             return "EVIDENCE_FILTER_LOSS"
         if mode == "answer" and result.get("answer", {}).get("status") != "ANSWERED":
             return "ANSWER_WITHHELD"
-        if mode == "answer" and metrics["cited.coverage"] < 1:
+        if mode == "answer" and min(metrics["cited.coverage"], metrics["quoted.coverage"]) < 1:
             return "CITATION_MISS"
     elif mode == "answer" and result.get("answer", {}).get("status") == "ANSWERED":
         return "UNEXPECTED_ANSWER"

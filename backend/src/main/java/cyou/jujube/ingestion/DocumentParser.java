@@ -172,6 +172,7 @@ public class DocumentParser {
         // 1200 字符是硬上限；若后半段存在换行，就提前在那里切，尽量保留完整段落。
         int boundary = text.lastIndexOf('\n', end);
         if (boundary > offset + 400) end = boundary;
+        if (Character.isHighSurrogate(text.charAt(end - 1))) end--;
       }
       String part = text.substring(offset, end).strip();
       if (!part.isEmpty())

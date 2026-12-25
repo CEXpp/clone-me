@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { EditorState } from "@tiptap/pm/state";
 import {
   computed,
   nextTick,
@@ -28,51 +29,23 @@ import {
 import { api, ApiError } from "../api";
 import { authNavigation } from "../auth";
 
-interface Category {
-  id: string;
-  name: string;
-  notebook_id?: string;
-}
-
-interface Summary {
-  id: string;
-  section_id: string;
-  title: string;
-  revision: number;
-  knowledge: number;
-  favorite: number;
-  deleted: number;
-  indexed_revision: number;
-  index_error: string;
-  index_fingerprint?: string;
-  excerpt: string;
-  updated_at: number;
-}
-
-interface Asset {
-  id: string;
-  name: string;
-  mime: string;
-}
-
-interface Note extends Summary {
-  body: JSONContent;
-  assets: Asset[];
-  plain_text: string;
-}
-
-interface Library {
-  notebooks: Category[];
-  sections: Category[];
-  notes: Summary[];
-}
+import { useNoteCatalog, type Note, type Asset } from "../useNoteCatalog";
 
 const route = useRoute();
 const knowledgeMode = computed(() => route.path.endsWith("/knowledge"));
-const library = ref<Library>({ notebooks: [], sections: [], notes: [] });
 const current = ref<Note>();
-const section = ref("default");
-const view = ref(knowledgeMode.value ? "all" : "section");
+const {
+  library,
+  listed,
+  view,
+  section,
+  query,
+  reload,
+  updateCatalog,
+  fetching,
+} = useNoteCatalog(knowledgeMode, (e) => {
+  error.value = e instanceof Error ? e.message : "目录同步失败";
+});
 const notebook = ref("default");
 const ribbon = ref("home");
 const sidebarCollapsed = ref(false);
@@ -88,11 +61,24 @@ const sections = computed(() =>
   library.value.sections.filter((s) => s.notebook_id === notebook.value),
 );
 
-const query = ref("");
 const error = ref("");
 const staleDraftNoteId = ref("");
 const status = ref("");
 const dirty = ref(false);
+const sharingTarget = ref<boolean | null>(null);
+const sharingWarning = ref("");
+const unconfirmed = ref<boolean | null>(null);
+const revokeFailed = ref(false);
+let baseline = "";
+function contentOf(note: Note) {
+  return JSON.stringify([
+    note.title,
+    note.body,
+    note.section_id,
+    note.favorite,
+    note.deleted,
+  ]);
+}
 const working = ref(false);
 const history = ref<{ revision: number; title: string; created_at: number }[]>(
   [],
@@ -104,10 +90,7 @@ const results = ref<
 >([]);
 
 let timer: ReturnType<typeof setTimeout> | undefined;
-let poll: ReturnType<typeof setInterval> | undefined;
 let saving: Promise<void> | undefined;
-let catalogRequest: AbortController | undefined;
-let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let draftTimer: ReturnType<typeof setTimeout> | undefined;
 let changeNumber = 0;
 let lastDraft: Draft | undefined;
@@ -152,63 +135,6 @@ const editor = useEditor({
   onUpdate: changed,
 });
 
-watch(query, () => {
-  catalogRequest?.abort();
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => void reload().catch(fail), 250);
-});
-
-const listed = computed(() =>
-  library.value.notes.filter((n) => {
-    if (view.value === "trash") return !!n.deleted;
-    return (
-      !n.deleted &&
-      (!knowledgeMode.value || n.knowledge) &&
-      (view.value !== "section" || n.section_id === section.value)
-    );
-  }),
-);
-
-function hasPendingSync() {
-  return library.value.notes.some(
-    (n) =>
-      n.knowledge &&
-      !n.deleted &&
-      (n.indexed_revision !== n.revision ||
-        n.index_fingerprint?.startsWith("pending|")) &&
-      (!n.index_error || n.index_error.startsWith("RETRY:")),
-  );
-}
-
-async function reload() {
-  catalogRequest?.abort();
-  const request = (catalogRequest = new AbortController());
-  try {
-    const loaded = await api<Library>(
-      "/api/admin/notes?query=" + encodeURIComponent(query.value),
-      "GET",
-      undefined,
-      request.signal,
-    );
-    if (!request.signal.aborted) library.value = loaded;
-  } catch (e) {
-    if (!request.signal.aborted) throw e;
-  }
-}
-
-function updateCatalog(saved: Note) {
-  if (query.value) {
-    void reload().catch(fail);
-    return;
-  }
-  catalogRequest?.abort();
-  const { body, assets, plain_text, ...summary } = saved;
-  library.value.notes = [
-    { ...summary, excerpt: plain_text.slice(0, 100) },
-    ...library.value.notes.filter((n) => n.id !== saved.id),
-  ];
-}
-
 function flushDraft(closing = false) {
   clearTimeout(draftTimer);
   if (!dirty.value || !current.value) return;
@@ -240,7 +166,12 @@ function changed() {
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => flushDraft(), 300);
   clearTimeout(timer);
-  timer = setTimeout(() => void save().catch(fail), 1200);
+  if (
+    sharingTarget.value === null &&
+    unconfirmed.value === null &&
+    !revokeFailed.value
+  )
+    timer = setTimeout(() => void save().catch(fail), 1200);
 }
 
 function fail(e: unknown) {
@@ -248,13 +179,19 @@ function fail(e: unknown) {
   status.value = "保存失败";
 }
 
-async function save() {
+async function save(beforeSharing = false): Promise<void> {
+  if (!beforeSharing && sharingTarget.value !== null)
+    throw new Error("正在确认共享状态，请稍候");
   if (saving) {
     await saving;
-    if (dirty.value) return save();
+    if (dirty.value) return save(beforeSharing);
     return;
   }
   if (!current.value || !dirty.value) return;
+  if (unconfirmed.value !== null || revokeFailed.value) {
+    flushDraft();
+    throw new Error("请先核对共享状态，本机草稿已保留。");
+  }
   const note = current.value;
   const payload = {
     sectionId: note.section_id,
@@ -273,6 +210,7 @@ async function save() {
       "PUT",
       payload,
     );
+    baseline = contentOf(saved);
     note.revision = saved.revision;
     note.updated_at = saved.updated_at;
     dirty.value = version !== changeNumber;
@@ -302,7 +240,8 @@ async function save() {
   } finally {
     saving = undefined;
   }
-  if (dirty.value) await save();
+  if (dirty.value && (beforeSharing || sharingTarget.value === null))
+    await save(beforeSharing);
 }
 
 async function discardDraftAndReload() {
@@ -343,13 +282,22 @@ async function open(id: string) {
     loading = true;
     try {
       current.value = note;
+      baseline = contentOf(note);
+      unconfirmed.value = null;
+      revokeFailed.value = false;
+      sharingWarning.value = "";
       mobilePane.value = "editor";
       section.value = note.section_id;
       notebook.value =
         library.value.sections.find((s) => s.id === note.section_id)
           ?.notebook_id || "default";
       editor.value?.commands.setContent(note.body, { emitUpdate: false });
-      editor.value?.setEditable(!note.deleted);
+      const active = editor.value;
+      if (active) {
+        const { doc, plugins } = active.state;
+        active.view.updateState(EditorState.create({ doc, plugins }));
+      }
+      editor.value?.setEditable(!note.deleted, false);
       dirty.value = false;
       error.value = "";
       staleDraftNoteId.value = "";
@@ -454,15 +402,124 @@ async function submitCategory() {
   }
 }
 
-async function toggle(key: "knowledge" | "deleted") {
-  if (!current.value) return;
-  current.value[key] = current.value[key] ? 0 : 1;
+function acceptSharing(note: Note, result: Note) {
+  revokeFailed.value = false;
+  note.knowledge = result.knowledge;
+  note.revision = result.revision;
+  note.updated_at = result.updated_at;
+  unconfirmed.value = null;
+  updateCatalog(result);
+  if (dirty.value) flushDraft();
+  else error.value = "";
+  status.value = dirty.value ? "待保存" : "已保存";
+}
+
+async function checkSharing() {
+  const note = current.value;
+  const target = unconfirmed.value;
+  if (!note || target === null) return;
+  const latest = await api<Note>("/api/admin/notes/" + note.id).catch(
+    () => null,
+  );
+  if (current.value !== note || unconfirmed.value !== target) return;
+  if (!latest) {
+    sharingWarning.value =
+      (target ? "开启共享未确认" : "停止共享未确认") +
+      "，原内容可能仍可访问。请联网后重新核对。";
+    return;
+  }
+  const shared = !!latest.knowledge && !latest.deleted;
+  sharingWarning.value = shared
+    ? "服务器确认笔记仍在共享。"
+    : "服务器确认笔记当前未共享。";
+  if (latest.revision !== note.revision && contentOf(latest) !== baseline) {
+    // 不将另一个标签页写入的修订号套用到本地编辑器，保留冲突保护。
+    note.knowledge = latest.knowledge;
+    note.deleted = latest.deleted;
+    editor.value?.setEditable(!note.deleted, false);
+    updateCatalog(latest);
+    unconfirmed.value = null;
+    sharingWarning.value += " 笔记版本已变化，请重新打开核对。";
+    if (dirty.value) {
+      flushDraft();
+      staleDraftNoteId.value = note.id;
+      error.value = "请先复制未保存的内容，再重新打开笔记。";
+    }
+    return;
+  }
+  acceptSharing(note, latest);
+  if (!target && shared) {
+    revokeFailed.value = true;
+    sharingWarning.value += " 已暂停自动保存，请再次停止共享。";
+    status.value = "停止共享未完成";
+  } else if (dirty.value) {
+    timer = setTimeout(() => void save().catch(fail), 1200);
+  }
+}
+
+async function toggleSharing() {
+  const note = current.value;
+  if (
+    !note ||
+    note.deleted ||
+    sharingTarget.value !== null ||
+    unconfirmed.value !== null
+  )
+    return;
+  const target = !note.knowledge;
+  ++openSequence;
+  clearTimeout(timer);
+  sharingTarget.value = target;
+  sharingWarning.value = "";
+  try {
+    if (target) await save(true);
+    else if (saving) await saving.catch(() => undefined);
+    if (current.value !== note) return;
+    status.value = "确认共享状态中…";
+    try {
+      const result = await api<Note>(
+        "/api/admin/notes/" + note.id + "/sharing",
+        "PUT",
+        {
+          revision: note.revision,
+          knowledge: target,
+        },
+      );
+      acceptSharing(note, result);
+      if (pageMenu.value) pageMenu.value.open = false;
+      if (dirty.value) timer = setTimeout(() => void save().catch(fail), 1200);
+    } catch {
+      // 请求可能已经提交。只回读，不能自动重放写请求。
+      status.value = "请核对共享状态";
+      unconfirmed.value = target;
+      await checkSharing();
+    }
+  } catch (e) {
+    fail(e);
+  } finally {
+    sharingTarget.value = null;
+  }
+}
+
+async function toggleDeleted() {
+  const note = current.value;
+  if (!note || sharingTarget.value !== null) return;
+  if (
+    note.deleted &&
+    note.knowledge &&
+    !window.confirm("恢复后这篇笔记将重新用于访客问答，确认恢复？")
+  )
+    return;
+  const previous = note.deleted;
+  note.deleted = previous ? 0 : 1;
   changed();
   try {
     await save();
     if (pageMenu.value) pageMenu.value.open = false;
-    editor.value?.setEditable(!current.value.deleted);
+    editor.value?.setEditable(!note.deleted, false);
   } catch (e) {
+    clearTimeout(timer);
+    note.deleted = previous;
     fail(e);
   }
 }
@@ -474,15 +531,44 @@ async function importFile(event: Event) {
   working.value = true;
   try {
     await save();
+    const sectionId = section.value;
+    const shared = knowledgeMode.value;
+    const sequence = openSequence;
+    const initialChange = changeNumber;
+    const failures: string[] = [];
+    let last: Note | undefined;
     for (const file of Array.from(files)) {
       const data = new FormData();
       data.append("file", file);
-      data.append("sectionId", section.value);
-      data.append("knowledge", String(knowledgeMode.value));
-      const note = await api<Note>("/api/admin/notes/import", "POST", data);
-      await reload();
-      await open(note.id);
+      data.append("sectionId", sectionId);
+      data.append("knowledge", String(shared));
+      try {
+        last = await api<Note>("/api/admin/notes/import", "POST", data);
+      } catch (e) {
+        failures.push(
+          file.name +
+            "（" +
+            (e instanceof Error ? e.message : "导入失败") +
+            "）",
+        );
+      }
     }
+    if (last) {
+      await reload();
+      if (
+        sequence === openSequence &&
+        initialChange === changeNumber &&
+        sectionId === section.value &&
+        shared === knowledgeMode.value
+      )
+        await open(last.id);
+    }
+    if (failures.length)
+      error.value =
+        "已导入 " +
+        (files.length - failures.length) +
+        " 篇，失败 " +
+        failures.join("、");
   } catch (e) {
     fail(e);
   } finally {
@@ -524,11 +610,14 @@ async function uploadAsset(event: Event) {
 }
 
 async function loadHistory() {
-  if (!current.value) return;
+  const note = current.value;
+  if (!note) return;
   try {
-    history.value = await api(
-      "/api/admin/notes/" + current.value.id + "/history",
+    const rows = await api<typeof history.value>(
+      "/api/admin/notes/" + note.id + "/history",
     );
+    if (current.value !== note) return;
+    history.value = rows;
     showHistory.value = !showHistory.value;
     if (pageMenu.value) pageMenu.value.open = false;
   } catch (e) {
@@ -537,16 +626,26 @@ async function loadHistory() {
 }
 
 async function restore(version: number) {
-  if (!current.value || !window.confirm("将历史内容恢复为一个新修订？")) return;
+  const selected = current.value;
+  if (
+    !selected ||
+    !window.confirm(
+      selected.knowledge && !selected.deleted
+        ? "该笔记正在共享，恢复的历史正文将用于访客问答。确认恢复为新修订？"
+        : "将历史内容恢复为一个新修订？",
+    )
+  )
+    return;
   try {
     await save();
+    if (current.value !== selected) return;
     const note = await api<Note>(
-      "/api/admin/notes/" + current.value.id + "/restore",
+      "/api/admin/notes/" + selected.id + "/restore",
       "POST",
-      { version, revision: current.value.revision },
+      { version, revision: selected.revision },
     );
     await reload();
-    await open(note.id);
+    if (current.value === selected) await open(note.id);
   } catch (e) {
     fail(e);
   }
@@ -618,9 +717,7 @@ function beforeUnload(e: BeforeUnloadEvent) {
 
 function onVisibilityChange() {
   if (document.hidden) flushDraft();
-  if (!document.hidden && hasPendingSync()) {
-    void reload().catch(fail);
-  }
+  else void checkSharing();
 }
 
 onBeforeRouteLeave(async () => {
@@ -642,28 +739,18 @@ watch(
   },
 );
 
-onMounted(async () => {
-  try {
-    await reload();
-    poll = setInterval(() => {
-      if (!document.hidden && hasPendingSync()) {
-        void reload().catch(fail);
-      }
-    }, 10000);
-  } catch (e) {
-    fail(e);
-  }
+onMounted(() => {
+  window.addEventListener("online", checkSharing);
   window.addEventListener("beforeunload", beforeUnload);
   document.addEventListener("visibilitychange", onVisibilityChange);
 });
 
 onBeforeUnmount(() => {
   flushDraft();
-  clearTimeout(searchTimer);
-  catalogRequest?.abort();
+  window.removeEventListener("online", checkSharing);
   openSequence++;
   clearTimeout(timer);
-  clearInterval(poll);
+  clearTimeout(draftTimer);
   window.removeEventListener("beforeunload", beforeUnload);
   document.removeEventListener("visibilitychange", onVisibilityChange);
 });
@@ -869,6 +956,20 @@ onBeforeUnmount(() => {
       </details>
     </div>
 
+    <div v-if="sharingWarning" class="note-error" role="alert">
+      {{ sharingWarning }}
+      <button v-if="unconfirmed !== null" type="button" @click="checkSharing">
+        重新核对
+      </button>
+      <button
+        v-else-if="revokeFailed"
+        type="button"
+        :disabled="sharingTarget !== null"
+        @click="toggleSharing"
+      >
+        重试停止共享
+      </button>
+    </div>
     <div v-if="error" class="note-error" role="alert">
       <span>{{ error }}</span>
       <details v-if="staleText">
@@ -1046,16 +1147,27 @@ onBeforeUnmount(() => {
                 ? n.index_error
                   ? "关键词同步失败"
                   : "等待同步"
-                : n.index_error?.startsWith("RETRY:")
-                  ? "关键词可用 · 向量自动重试中"
-                  : n.index_error
-                    ? "关键词可用 · 向量待重试"
-                    : n.index_fingerprint?.startsWith("pending|")
-                      ? "关键词可用 · 向量同步中"
-                      : "知识库已同步"
+                : n.index_empty
+                  ? "暂无可检索正文"
+                  : n.index_error?.startsWith("RETRY:")
+                    ? "关键词可用 · 向量自动重试中"
+                    : n.index_error
+                      ? "关键词可用 · 向量待重试"
+                      : n.index_fingerprint?.startsWith("pending|")
+                        ? "关键词可用 · 向量同步中"
+                        : "知识库已同步"
             }}</span>
           </button>
-          <p v-if="!listed.length" class="list-empty">
+          <button
+            v-if="library.nextCursor"
+            type="button"
+            class="note-card"
+            :disabled="fetching"
+            @click="reload(true).catch(fail)"
+          >
+            加载更多
+          </button>
+          <p v-if="!listed.length && !fetching" class="list-empty">
             {{ query ? "无匹配" : "暂无笔记" }}
           </p>
         </div>
@@ -1067,16 +1179,27 @@ onBeforeUnmount(() => {
             <span>{{
               library.sections.find((s) => s.id === current?.section_id)?.name
             }}</span>
-            <span v-if="current.knowledge" class="tag tag-ok">已共享</span>
+            <span v-if="unconfirmed !== null" class="tag">共享状态待核对</span>
+            <span
+              v-else-if="current.knowledge && !current.deleted"
+              class="tag tag-ok"
+              >已共享</span
+            >
             <details ref="pageMenu" class="page-menu">
               <summary aria-label="页面选项" title="页面选项">···</summary>
               <div class="popup">
                 <label class="share-option">
                   <input
                     type="checkbox"
-                    :checked="!!current.knowledge"
-                    :disabled="!!current.deleted"
-                    @change="toggle('knowledge')"
+                    :checked="
+                      sharingTarget ?? (!!current.knowledge && !current.deleted)
+                    "
+                    :disabled="
+                      !!current.deleted ||
+                      sharingTarget !== null ||
+                      unconfirmed !== null
+                    "
+                    @change="toggleSharing"
                   />
                   用于访客问答
                 </label>
@@ -1100,7 +1223,11 @@ onBeforeUnmount(() => {
                 <button v-if="current.knowledge" type="button" @click="retry">
                   重新同步
                 </button>
-                <button type="button" @click="toggle('deleted')">
+                <button
+                  type="button"
+                  :disabled="sharingTarget !== null"
+                  @click="toggleDeleted"
+                >
                   {{ current.deleted ? "恢复" : "移入回收站" }}
                 </button>
               </div>

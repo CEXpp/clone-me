@@ -21,8 +21,18 @@ public class NoteController {
   }
 
   @GetMapping("/notes")
-  Object library(@RequestParam(defaultValue = "") String query) {
-    return notes.library(query);
+  Object library(
+      @RequestParam(defaultValue = "") String query,
+      @RequestParam(defaultValue = "") String scope,
+      @RequestParam(defaultValue = "") String sectionId,
+      @RequestParam(defaultValue = "false") boolean shared,
+      @RequestParam(defaultValue = "") String cursor) {
+    return notes.library(query, scope, sectionId, shared, cursor);
+  }
+
+  @GetMapping("/notes/sync")
+  Object sync(@RequestParam List<String> ids) {
+    return notes.sync(ids);
   }
 
   public record Category(String notebookId, String name) {}
@@ -46,7 +56,24 @@ public class NoteController {
 
   @PutMapping("/notes/{id}")
   Object save(@PathVariable String id, @RequestBody NoteService.Edit edit) {
-    return notes.save(id, edit);
+    return afterSave(notes.save(id, edit));
+  }
+
+  private Map<String, Object> afterSave(Map<String, Object> row) {
+    if (Database.number(row, "knowledge") == 1
+        && Database.number(row, "deleted") == 0
+        && Database.number(row, "revision") != Database.number(row, "indexed_revision"))
+      index.wake();
+    return row;
+  }
+
+  public record Sharing(long revision, Boolean knowledge) {}
+
+  @PutMapping("/notes/{id}/sharing")
+  Object share(@PathVariable String id, @RequestBody Sharing edit) {
+    if (edit.knowledge() == null)
+      throw cyou.jujube.common.ApiException.badRequest("INVALID_SHARING", "缺少共享状态");
+    return afterSave(notes.share(id, edit.revision(), edit.knowledge()));
   }
 
   @GetMapping("/notes/{id}/history")
@@ -58,13 +85,18 @@ public class NoteController {
 
   @PostMapping("/notes/{id}/restore")
   Object restore(@PathVariable String id, @RequestBody Restore edit) {
-    return notes.restore(id, edit.version(), edit.revision());
+    return afterSave(notes.restore(id, edit.version(), edit.revision()));
   }
 
   @PostMapping("/notes/{id}/reindex")
   Object retry(@PathVariable String id) {
     notes.get(id);
-    db.app().update("UPDATE notes SET indexed_revision=0,index_error='' WHERE id=?", id);
+    db.app()
+        .update(
+            "UPDATE notes SET indexed_revision=0,index_error='',index_queued_at=? WHERE id=?",
+            System.currentTimeMillis(),
+            id);
+    index.wake();
     return Map.of("queued", true);
   }
 
@@ -74,7 +106,7 @@ public class NoteController {
       @RequestParam(defaultValue = "false") boolean knowledge,
       @RequestPart("file") MultipartFile file)
       throws Exception {
-    return notes.importFile(sectionId, knowledge, file);
+    return afterSave(notes.importFile(sectionId, knowledge, file));
   }
 
   @PostMapping(value = "/notes/{id}/assets", consumes = "multipart/form-data")
